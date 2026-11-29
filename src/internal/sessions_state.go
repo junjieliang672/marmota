@@ -109,7 +109,7 @@ func (m *model) previewShowsSession(id string) bool {
 // previewShowsASession reports whether the preview shows the Sessions box's
 // session rather than the cursor's file.
 func (m *model) previewShowsASession() bool {
-	return m.fileModel.filePreview.IsOpen() &&
+	return m.fileModel.filePreview.IsOpen() && !m.dock.filePinned &&
 		(m.focusPanel == dockSessionsFocus || m.focusPanel == dockAskFocus || m.viewerPinned())
 }
 

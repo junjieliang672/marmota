@@ -44,6 +44,15 @@ type Model struct {
 	dirPreviewCacheMu  sync.Mutex
 	// scroll is where the wheel has scrolled the preview to (scroll.go).
 	scroll scrollState
+	// pinned is set while the preview is pinned to the cursor's file (V):
+	// its frame says so.
+	pinned bool
+}
+
+// SetPinned has the preview's frame say it is pinned to the cursor's file,
+// or no more. What it shows is drawn again by the caller.
+func (m *Model) SetPinned(pinned bool) {
+	m.pinned = pinned
 }
 
 type cachedDirectoryPreview struct {
@@ -137,7 +146,7 @@ func (m *Model) frame(content, itemPath string) string {
 	if itemPath != "" {
 		name = filepath.Base(itemPath)
 	}
-	r := ui.FilePreviewFrameRenderer(m.height, m.width, false, name)
+	r := ui.FilePreviewFrameRenderer(m.height, m.width, false, name, m.pinned)
 	r.AddLines(content)
 	return r.Render()
 }

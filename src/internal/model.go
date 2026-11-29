@@ -1045,12 +1045,13 @@ func (m *model) View() string {
 			// over it until cleared; back in the files, it is drawn again.
 			filePreview = highlightSelection(m.dockSessionPreview(m.fileModel.filePreview.GetWidth(),
 				m.fileModel.filePreview.GetHeight()), m.sessions.selection) + filepreview.ClearKittyImages()
-			if cells, more := m.previewCells(); len(cells) > 0 {
-				// The keyboard is away and several sessions have something
-				// to show: a cell each.
-				filePreview = m.previewCellsRender(cells, more, m.fileModel.filePreview.GetWidth(),
-					m.fileModel.filePreview.GetHeight())
-			}
+		}
+		if cells, more := m.previewCells(); len(cells) > 0 {
+			// The keyboard is away from Marmota: the preview shows the
+			// sessions with something to show, a cell each, whatever it
+			// showed before, a file included.
+			filePreview = m.previewCellsRender(cells, more, m.fileModel.filePreview.GetWidth(),
+				m.fileModel.filePreview.GetHeight())
 		}
 		right = append(right, filePreview)
 	}

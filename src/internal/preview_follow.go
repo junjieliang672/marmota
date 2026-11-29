@@ -167,13 +167,14 @@ func (m *model) previewLeaves(id string) tea.Cmd {
 // the keyboard is away from Marmota, and the preview shows the session the
 // Sessions box is on, unpinned.
 func (m *model) following() bool {
-	if m.terminalFocused || m.dock.pinned || !m.fileModel.filePreview.IsOpen() || m.overlayOpen() {
+	if m.terminalFocused || m.dock.pinned || m.dock.filePinned || !m.fileModel.filePreview.IsOpen() ||
+		m.overlayOpen() {
 		return false
 	}
 	if m.followsBySight() {
 		return true
 	}
-	if m.focusPanel != dockSessionsFocus || m.sessions.focus != sessionsFocusList || m.sessions.list.IsRenaming() {
+	if m.sessions.focus != sessionsFocusList || m.sessions.list.IsRenaming() {
 		return false
 	}
 	// On a session on another computer too: the preview has nothing of it
@@ -183,19 +184,23 @@ func (m *model) following() bool {
 }
 
 // followsBySight reports whether the preview follows without the Sessions
-// box going anywhere: the Ask box has the keyboard, and the session the box
-// is on is the one your draft goes to, which no session's doings may change
-// behind your back. The preview then shows the others in cells, were it one
-// alone, and is the Ask box's session again when the keyboard is back.
+// box going anywhere: the keyboard was anywhere but in the Sessions box as
+// it left. In the Ask box the session the box is on is the one your draft
+// goes to, which no session's doings may change behind your back; in the
+// files the box isn't what you were looking at. The preview then shows the
+// sessions in cells, were it one alone, and is what it was when the
+// keyboard is back.
 func (m *model) followsBySight() bool {
-	return m.focusPanel == dockAskFocus
+	return m.focusPanel != dockSessionsFocus
 }
 
-// previewShowsItsOwn reports whether the session the Sessions box is on is
-// one the preview has something to show of that isn't beside Marmota.
+// previewShowsItsOwn reports whether the preview shows, while the Ask box
+// has the keyboard, a session it has something to show of that isn't beside
+// Marmota: the one your draft goes to.
 func (m *model) previewShowsItsOwn() bool {
 	s, ok := m.selectedSession()
-	return ok && s.App == nil && !m.sessions.list.NewSelected() && s.ID != m.visibleSessionID()
+	return m.focusPanel == dockAskFocus && ok && s.App == nil && !m.sessions.list.NewSelected() &&
+		s.ID != m.visibleSessionID()
 }
 
 // followPreview has the preview follow, after the sessions were listed anew
@@ -277,7 +282,7 @@ func cellRows(n, height int) [][2]int {
 
 // cellConvo is the conversation of the session in a cell.
 func (m *model) cellConvo(id string) sessionsConversation {
-	if m.sessions.convo.id == id {
+	if m.previewShowsASession() && m.sessions.convo.id == id {
 		return m.sessions.convo
 	}
 	return m.follow.convos[id]
@@ -292,8 +297,8 @@ func (m *model) loadCellConversations(cells []claudesession.Session) []tea.Cmd {
 		m.follow.convos = map[string]sessionsConversation{}
 	}
 	for _, s := range cells {
-		if s.ID == m.sessions.list.SelectedID() {
-			continue // the preview's own
+		if m.previewShowsASession() && s.ID == m.sessions.list.SelectedID() {
+			continue // the preview's own, read as the Sessions box's session
 		}
 		c := m.follow.convos[s.ID]
 		if c.id != s.ID || c.path != s.TranscriptPath {
@@ -423,8 +428,14 @@ func (m *model) terminalFocusChanged(focused bool) tea.Cmd {
 		return m.followPreview()
 	}
 	cells, _ := m.previewCells()
+	bySight := m.followsBySight()
 	m.terminalFocused = true
-	return m.cellsBecomeOne(cells)
+	cmd := m.cellsBecomeOne(cells)
+	if len(cells) > 0 && bySight && !m.previewShowsASession() {
+		// The file preview is back: an image it showed is drawn again.
+		return tea.Batch(cmd, m.requestFilePreviewRender(true))
+	}
+	return cmd
 }
 
 // cellsBecomeOne ends the cells: the preview goes to the one clicked, else
@@ -463,7 +474,9 @@ func (m *model) cellBecomesPreview(id string, scroll int) tea.Cmd {
 // goes to when the keyboard is back. It reports whether it took the event.
 func (m *model) cellsMouse(msg tea.MouseMsg) (tea.Cmd, bool) {
 	press := msg.Action == tea.MouseActionPress
-	inPreview := m.previewUnder(msg.X, msg.Y) == sessionPreviewArea
+	// the cells are where the preview is, whatever it shows otherwise
+	area := m.previewUnder(msg.X, msg.Y)
+	inPreview := area == sessionPreviewArea || area == filePreviewArea
 	if press && msg.Button == tea.MouseButtonLeft && inPreview && time.Since(m.follow.goneAt) < cellClickGrace {
 		// The click that brought the keyboard back, after the cells went.
 		for _, c := range m.follow.gone {

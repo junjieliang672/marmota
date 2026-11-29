@@ -44,9 +44,10 @@ type dockState struct {
 	// turns is the Ask box's session's recent turns, read when its
 	// transcript changes.
 	turns dockTurns
-	// pinned is V: the preview shows the session the box is on while the
-	// keyboard is in the files.
-	pinned bool
+	// pinned is V in the Sessions box: the preview shows the session the
+	// box is on while the keyboard is in the files. filePinned is V in the
+	// files: the preview shows the cursor's file wherever the keyboard is.
+	pinned, filePinned bool
 	// popupFrom is set while the s or z popup the box opened is open:
 	// closed without going anywhere, it gives the keyboard back to the box.
 	popupFrom bool

@@ -586,7 +586,7 @@ func getHelpMenuData() []helpMenuModalData {
 		},
 		{
 			hotkey:         common.Hotkeys.PinViewer,
-			description:    "Pin the preview to a session while you browse files (again: unpin)",
+			description:    "Pin the preview to what it shows: in the files the file preview, which then stays when you go to the session's pane; in the Sessions box its session, which stays while you browse files (again: unpin)",
 			hotkeyWorkType: normalType,
 		},
 		{

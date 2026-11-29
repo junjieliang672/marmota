@@ -6,10 +6,16 @@ import (
 	"github.com/junjieliang672/marmota/src/internal/common"
 )
 
-// V pins the Viewer to a session: the preview keeps showing the session the
-// Sessions box is on, live, while you browse files. In files V pins the
-// session the Ask box writes to; in the Sessions box, the selected one, and
-// goes back to the files. V again, W, or the session ending unpins it.
+// The preview shows what the keyboard is on: in the files the cursor's file,
+// in the Sessions box or the Ask box their session, and the other sessions
+// while the keyboard is away from Marmota (preview_follow.go).
+//
+// V pins the preview to the kind it shows as V is pressed, and V again lets
+// go (the user, 2026-11-29). In the files that is the file preview: it stays
+// the cursor's file when the keyboard leaves. In the Sessions box it is the
+// session: the preview keeps showing the session the box is on while you
+// browse files. Pinned, the preview changes kind for nothing. W, or the
+// session ending, unpins a session.
 
 // viewerPinned reports whether the preview shows the pinned session rather
 // than the cursor's file.
@@ -17,8 +23,14 @@ func (m *model) viewerPinned() bool {
 	return m.dock.pinned && m.fileModel.filePreview.IsOpen()
 }
 
+// filePreviewPinned reports whether the preview is pinned to the cursor's
+// file.
+func (m *model) filePreviewPinned() bool {
+	return m.dock.filePinned && m.fileModel.filePreview.IsOpen()
+}
+
 func (m *model) togglePinViewer() tea.Cmd {
-	if m.dock.pinned {
+	if m.dock.pinned || m.dock.filePinned {
 		m.unpinViewer()
 		return m.requestFilePreviewRender(true)
 	}
@@ -35,21 +47,15 @@ func (m *model) togglePinViewer() tea.Cmd {
 		m.leaveDockSessions()
 		return m.sessionsSelectionChanged()
 	}
-	id := m.dockAskTarget()
-	if id == "" {
-		m.flashClaude("No live sessions")
-		return nil
-	}
-	m.refreshSessionsList()
-	m.sessions.list.Select(id)
-	m.dock.lastID = id
-	m.dock.pinned = true
-	return m.sessionsSelectionChanged()
+	m.dock.filePinned = true
+	m.fileModel.filePreview.SetPinned(true)
+	return m.requestFilePreviewRender(true)
 }
 
-// unpinViewer gives the preview back to the cursor's file.
+// unpinViewer gives the preview back to what the keyboard is on.
 func (m *model) unpinViewer() {
-	m.dock.pinned = false
+	m.dock.pinned, m.dock.filePinned = false, false
+	m.fileModel.filePreview.SetPinned(false)
 	if m.focusPanel != dockSessionsFocus && m.focusPanel != dockAskFocus {
 		m.forgetClaudeQuestion()
 	}

@@ -111,7 +111,12 @@ func FilePreviewPanelRenderer(totalHeight int, totalWidth int) *rendering.Render
 // the file or folder it shows, at the left of its bottom edge, where a
 // session's name is when the preview shows one. It takes the keyboard's
 // colors when the preview has focus.
-func FilePreviewFrameRenderer(totalHeight int, totalWidth int, focused bool, name string) *rendering.Renderer {
+//
+// Pinned to the cursor's file (V), its frame and "pinned" after the name are
+// Claude's orange, as when it is pinned to a session, and its key unpins.
+func FilePreviewFrameRenderer(totalHeight int, totalWidth int, focused bool, name string,
+	pinned bool,
+) *rendering.Renderer {
 	cfg := rendering.DefaultRendererConfig(max(0, totalHeight), max(0, totalWidth))
 	cfg.ContentFGColor = common.FilePanelFGColor
 	cfg.ContentBGColor = common.FilePanelBGColor
@@ -123,6 +128,10 @@ func FilePreviewFrameRenderer(totalHeight int, totalWidth int, focused bool, nam
 		cfg.BorderFGColor = common.FocusBorderColor()
 		cfg.TitleFGColor = common.FocusBorderColor()
 	}
+	if pinned {
+		cfg.BorderFGColor = lipgloss.Color(common.ClaudeAgentColor)
+		cfg.TitleSuffixFGColor = lipgloss.Color(common.ClaudeAgentColor)
+	}
 	cfg.Border = DefaultLipglossBorder()
 
 	r, err := rendering.NewRenderer(cfg)
@@ -130,10 +139,18 @@ func FilePreviewFrameRenderer(totalHeight int, totalWidth int, focused bool, nam
 		slog.Error("Error in creating renderer. Falling back to default renderer", "error", err)
 		r = &rendering.Renderer{}
 	}
+	if pinned && name == "" {
+		name = "preview" // something for "pinned" to follow
+	}
 	r.SetBorderTitle(name)
 	r.SetBorderTitleAtFoot()
+	hint := " pin"
+	if pinned {
+		r.SetBorderTitleSuffix("pinned")
+		hint = " unpin"
+	}
 	if keys := common.Hotkeys.PinViewer; len(keys) > 0 && keys[0] != "" {
-		r.SetBorderInfoItems(keys[0] + " pin") // as the dock's boxes give their key
+		r.SetBorderInfoItems(keys[0] + hint) // as the dock's boxes give their key
 	}
 	return r
 }
