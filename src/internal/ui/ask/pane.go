@@ -122,6 +122,12 @@ func RenderSession(s Session, composer string, width, height, scroll int, focuse
 	}
 	r.SetBorderTitle(s.Title)
 	r.SetBorderTitleAtFoot() // next to the Ask box, where you look as you write
+	// The name is what you look for in that line: on a band of the color
+	// of headings (the user, 2026-11-29), with how the session stands
+	// after it, dimmer.
+	r.SetBorderTitleStrong(common.FilePanelBorderActiveColor)
+	r.SetBorderTitleReverse()
+	r.SetBorderTitleSuffix(stateAfterName(s, s.Title, width, s.Hint))
 	if s.Pinned != "" {
 		r.SetBorderTitleSuffix(s.Pinned)
 	}
@@ -137,6 +143,33 @@ func RenderSession(s Session, composer string, width, height, scroll int, focuse
 		r.AddLineWithCustomTruncate(l, rendering.TailsTruncateRight)
 	}
 	return r.Render()
+}
+
+// footEdgeChrome is the cells of a box's bottom edge a name can't have: its
+// corners, the edge's rune before the name, a space each side of it, and a
+// space, a space and a rune of the edge around each info item.
+const (
+	footEdgeChrome = 5
+	footInfoChrome = 3
+)
+
+// stateAfterName is how s stands, to draw after name on the bottom edge of
+// a box width wide that has info items there too, or "" when the name
+// wouldn't be whole with it: the name is what the edge is for.
+func stateAfterName(s Session, name string, width int, info ...string) string {
+	room := width - footEdgeChrome - ansi.StringWidth(name)
+	if s.Glyph != "" {
+		room -= ansi.StringWidth(s.Glyph) + 1
+	}
+	for _, item := range info {
+		if item != "" {
+			room -= ansi.StringWidth(item) + footInfoChrome
+		}
+	}
+	if s.State == "" || ansi.StringWidth(s.State)+1 > room {
+		return ""
+	}
+	return s.State
 }
 
 // ScrollLimit is how far back the conversation can be scrolled.

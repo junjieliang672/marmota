@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/junjieliang672/marmota/src/internal/common"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -128,6 +129,21 @@ func TestThePreviewFollowsWhileTheKeyboardIsAway(t *testing.T) {
 	setStatus(m, "s50", claudesession.StatusWaiting)
 	assert.Equal(t, "s60", m.sessions.list.SelectedID(), "not to another of its own tier")
 
+	t.Run("from a session on another computer it goes to one of this computer's", func(t *testing.T) {
+		m := followTestModel(t)
+		remote := m.appSessions()
+		require.NotEmpty(t, remote)
+		require.True(t, m.sessions.list.Select(remote[0].ID))
+		setStatus(m, "s70", claudesession.StatusWorking)
+		require.Equal(t, remote[0].ID, m.sessions.list.SelectedID(), "not while Marmota has the keyboard")
+
+		TeaUpdate(m, tea.BlurMsg{})
+		assert.Equal(t, "s70", m.sessions.list.SelectedID(), "the preview has nothing of a remote one to show")
+		setStatus(m, "s60", claudesession.StatusWorking)
+		cells, _ := m.previewCells()
+		assert.Len(t, cells, 2, "and two at work have a cell each")
+	})
+
 	t.Run("a pinned preview stays", func(t *testing.T) {
 		m := followTestModel(t)
 		require.True(t, m.sessions.list.Select("s50"))
@@ -135,6 +151,53 @@ func TestThePreviewFollowsWhileTheKeyboardIsAway(t *testing.T) {
 		TeaUpdate(m, tea.BlurMsg{})
 		setStatus(m, "s60", claudesession.StatusWaiting)
 		assert.Equal(t, "s50", m.sessions.list.SelectedID())
+	})
+}
+
+// While the Ask box has the keyboard, the Sessions box is on the session
+// your draft goes to, and stays there: the preview shows the other sessions
+// in cells, were it one alone, and is that session again when the keyboard
+// is back.
+func TestThePreviewFollowsBySightWhileTheAskBoxWrites(t *testing.T) {
+	ownAskHistory(t)
+	m := followTestModel(t)
+	pressKey(m, common.Hotkeys.OpenAskBar[0])
+	require.Equal(t, dockAskFocus, m.focusPanel)
+	require.Equal(t, "s20", m.sessions.list.SelectedID(), "it writes to the session beside Marmota")
+	cells, _ := m.previewCells()
+	require.Empty(t, cells, "the preview is that session while Marmota has the keyboard")
+
+	TeaUpdate(m, tea.BlurMsg{})
+	cells, _ = m.previewCells()
+	require.Len(t, cells, 1, "the session beside Marmota is read there: another has the preview")
+	assert.Equal(t, "s50", cells[0].ID, "the latest to do something")
+	rows := previewRows(t, m)
+	assert.Contains(t, rows[len(rows)-1], "ime hold tests")
+
+	setStatus(m, "s60", claudesession.StatusWorking)
+	cells, _ = m.previewCells()
+	require.Len(t, cells, 1)
+	assert.Equal(t, "s60", cells[0].ID, "one at work before an idle one")
+	setStatus(m, "s70", claudesession.StatusWaiting)
+	cells, _ = m.previewCells()
+	assert.Len(t, cells, 2, "and a cell each for two")
+	assert.Equal(t, "s20", m.sessions.list.SelectedID(), "your draft still goes where it went")
+
+	TeaUpdate(m, tea.MouseMsg{X: m.fullWidth - 5, Y: 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	TeaUpdate(m, tea.FocusMsg{})
+	cells, _ = m.previewCells()
+	assert.Empty(t, cells)
+	assert.Equal(t, "s20", m.sessions.list.SelectedID(), "a click on a cell doesn't change that either")
+	assert.Equal(t, dockAskFocus, m.focusPanel)
+
+	t.Run("a session that isn't beside Marmota stays in the preview when no other stands out", func(t *testing.T) {
+		m := followTestModel(t)
+		require.True(t, m.sessions.list.Select("s50"))
+		pressKey(m, common.Hotkeys.OpenAskBar[0])
+		require.Equal(t, "s50", m.sessions.list.SelectedID())
+		TeaUpdate(m, tea.BlurMsg{})
+		cells, _ := m.previewCells()
+		assert.Empty(t, cells)
 	})
 }
 

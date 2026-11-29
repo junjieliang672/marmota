@@ -165,14 +165,37 @@ func (m *model) previewLeaves(id string) tea.Cmd {
 
 // following reports whether the preview follows the sessions on its own:
 // the keyboard is away from Marmota, and the preview shows the session the
-// Sessions box is on, one of this computer's, unpinned.
+// Sessions box is on, unpinned.
 func (m *model) following() bool {
-	if m.terminalFocused || m.focusPanel != dockSessionsFocus || m.sessions.focus != sessionsFocusList ||
-		m.sessions.list.IsRenaming() || m.dock.pinned || !m.fileModel.filePreview.IsOpen() || m.overlayOpen() {
+	if m.terminalFocused || m.dock.pinned || !m.fileModel.filePreview.IsOpen() || m.overlayOpen() {
 		return false
 	}
+	if m.followsBySight() {
+		return true
+	}
+	if m.focusPanel != dockSessionsFocus || m.sessions.focus != sessionsFocusList || m.sessions.list.IsRenaming() {
+		return false
+	}
+	// On a session on another computer too: the preview has nothing of it
+	// to show, and this computer's sessions have (the user, 2026-11-29).
 	s, ok := m.selectedSession()
-	return ok && s.App == nil && !m.sessions.list.NewSelected() && m.unlistedStart(s.ID) == nil
+	return ok && !m.sessions.list.NewSelected() && m.unlistedStart(s.ID) == nil
+}
+
+// followsBySight reports whether the preview follows without the Sessions
+// box going anywhere: the Ask box has the keyboard, and the session the box
+// is on is the one your draft goes to, which no session's doings may change
+// behind your back. The preview then shows the others in cells, were it one
+// alone, and is the Ask box's session again when the keyboard is back.
+func (m *model) followsBySight() bool {
+	return m.focusPanel == dockAskFocus
+}
+
+// previewShowsItsOwn reports whether the session the Sessions box is on is
+// one the preview has something to show of that isn't beside Marmota.
+func (m *model) previewShowsItsOwn() bool {
+	s, ok := m.selectedSession()
+	return ok && s.App == nil && !m.sessions.list.NewSelected() && s.ID != m.visibleSessionID()
 }
 
 // followPreview has the preview follow, after the sessions were listed anew
@@ -186,7 +209,7 @@ func (m *model) followPreview() tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	cands := m.followCandidates("")
-	if best, ok := m.mostWorthSeeing(cands); ok {
+	if best, ok := m.mostWorthSeeing(cands); ok && !m.followsBySight() {
 		sel, _ := m.selectedSession()
 		shown := slices.ContainsFunc(cands, func(s claudesession.Session) bool { return s.ID == sel.ID })
 		if !shown || m.followTier(best) < m.followTier(sel) {
@@ -206,13 +229,25 @@ func (m *model) previewCells() ([]claudesession.Session, int) {
 		return nil, 0
 	}
 	room := m.fileModel.filePreview.GetHeight() / cellMinRows
+	cands := m.followCandidates("")
 	var cells []claudesession.Session
-	for _, s := range m.followCandidates("") {
+	for _, s := range cands {
 		if m.followTier(s) <= tierWorking {
 			cells = append(cells, s)
 		}
 	}
-	if len(cells) < 2 || room < 2 { //nolint:mnd // one cell is the preview as it is
+	// One cell is the preview as it is, when the Sessions box can go to its
+	// session. It can't while the Ask box writes: one session has a cell
+	// then, and with none that stands out, the one most worth seeing has,
+	// unless the Ask box's own session is there to show.
+	least := 2
+	if m.followsBySight() {
+		least = 1
+		if best, ok := m.mostWorthSeeing(cands); ok && len(cells) == 0 && !m.previewShowsItsOwn() {
+			cells = []claudesession.Session{best}
+		}
+	}
+	if len(cells) < least || room < least {
 		return nil, 0
 	}
 	more := len(cells) - room
@@ -398,8 +433,8 @@ func (m *model) cellsBecomeOne(cells []claudesession.Session) tea.Cmd {
 	f := &m.follow
 	defer func() { f.scroll, f.lines, f.convos, f.touched = nil, nil, nil, "" }()
 	f.gone = nil
-	if len(cells) == 0 {
-		return nil
+	if len(cells) == 0 || m.followsBySight() {
+		return nil // the Ask box's session is the preview's again
 	}
 	for i, rows := range cellRows(len(cells), m.fileModel.filePreview.GetHeight()) {
 		f.gone = append(f.gone, goneCell{id: cells[i].ID, from: rows[0], to: rows[1], scroll: f.scroll[cells[i].ID]})

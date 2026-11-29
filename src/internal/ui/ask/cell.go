@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/junjieliang672/marmota/src/internal/common"
 	"github.com/junjieliang672/marmota/src/internal/ui"
 	"github.com/junjieliang672/marmota/src/internal/ui/rendering"
 )
@@ -22,7 +23,7 @@ type Cell struct {
 	Number int
 	// Color is the session's color: the frame's and the name's.
 	Color lipgloss.TerminalColor
-	// Asks draws the name on a band of Color: the session needs you.
+	// Asks draws the name's band in the color of a session that needs you.
 	Asks bool
 	// Scroll moves the conversation back by that many lines.
 	Scroll int
@@ -37,12 +38,17 @@ func RenderCell(s Session, c Cell, width, height int) string {
 	if s.Glyph != "" {
 		r.SetBorderTitleGlyph(s.Glyph, s.GlyphColor)
 	}
-	r.SetBorderTitle(strconv.Itoa(c.Number) + " " + s.Title)
-	r.SetBorderTitleSuffix(s.State)
+	name := strconv.Itoa(c.Number) + " " + s.Title
+	r.SetBorderTitle(name)
 	r.SetBorderTitleAtFoot()
+	// The name on a band, as the whole preview has it: of the cell's color,
+	// or of the color of a session that needs you when it does. The frame
+	// keeps the cell's color either way.
+	r.SetBorderTitleStrong(c.Color)
 	if c.Asks {
-		r.SetBorderTitleReverse()
+		r.SetBorderTitleStrong(lipgloss.Color(common.ClaudeNeedsYouColor))
 	}
+	r.SetBorderTitleReverse()
 	lines := cellLines(s, width)
 	room := max(1, height-composerChrome)
 	scroll := min(max(0, c.Scroll), max(0, len(lines)-room))
@@ -56,6 +62,7 @@ func RenderCell(s Session, c Cell, width, height int) string {
 	if len(info) > 0 {
 		r.SetBorderInfoItems(info...)
 	}
+	r.SetBorderTitleSuffix(stateAfterName(s, name, width, info...))
 	end := len(lines) - scroll
 	shown := lines[max(0, end-room):end]
 	// its last line on the cell's last row: what is new comes in from below

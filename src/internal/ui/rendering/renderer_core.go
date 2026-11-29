@@ -86,10 +86,17 @@ func (r *Renderer) SetBorderTitleAtFoot() {
 	r.border.SetTitleAtFoot()
 }
 
-// SetBorderTitleReverse draws the title, with its glyph and suffix, on a
-// band of the title's color: a box that asks for you.
+// SetBorderTitleReverse draws the title, with its glyph, on a band of the
+// title's color, and its suffix after the band: a name to find at a glance
+// in a line of the border, such as the session a preview shows.
 func (r *Renderer) SetBorderTitleReverse() {
 	r.titleReverse = true
+}
+
+// SetBorderTitleStrong draws the title bold, in color: a name to find at a
+// glance in a line of the border, such as the session a preview shows.
+func (r *Renderer) SetBorderTitleStrong(color lipgloss.TerminalColor) {
+	r.titleFGColor, r.titleBold = color, true
 }
 
 // styledTitle is a border's title as l lays it out, a space each side: the
@@ -101,10 +108,12 @@ func (r *Renderer) styledTitle(l titleLayout, border lipgloss.Style) string {
 		if l.glyph != "" {
 			text = l.glyph + " " + text
 		}
-		if l.suffix != "" {
-			text += " " + l.suffix
+		band := border.Foreground(r.titleFGColor).Reverse(true).Bold(true).Render(" " + text + " ")
+		if l.suffix == "" {
+			return band
 		}
-		return border.Foreground(r.titleFGColor).Reverse(true).Bold(true).Render(" " + text + " ")
+		// what follows the name is no part of it: after the band, dimmer
+		return band + border.Foreground(r.titleSuffixFGColor).Render(l.suffix) + border.Render(" ")
 	}
 	line := border.Render(" ")
 	if l.glyph != "" {
@@ -114,7 +123,7 @@ func (r *Renderer) styledTitle(l titleLayout, border lipgloss.Style) string {
 		}
 		line += glyphStyle.Render(l.glyph) + border.Render(" ")
 	}
-	line += border.Foreground(r.titleFGColor).Render(l.title)
+	line += border.Foreground(r.titleFGColor).Bold(r.titleBold).Render(l.title)
 	if l.suffix != "" {
 		line += border.Render(" ") + border.Foreground(r.titleSuffixFGColor).Render(l.suffix)
 	}

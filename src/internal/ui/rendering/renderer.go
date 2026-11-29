@@ -43,6 +43,8 @@ type Renderer struct {
 	titleGlyphFGColor  lipgloss.TerminalColor
 	// titleReverse draws the title on a band of its color.
 	titleReverse bool
+	// titleBold draws the title bold.
+	titleBold bool
 
 	// Maybe better rename these to maxHeight
 	// Final rendered string should have exactly this many lines, including borders
