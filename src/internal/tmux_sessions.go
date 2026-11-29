@@ -906,6 +906,7 @@ func movedSessionCommand(s claudesession.Session) string {
 	if s.RemoteControl {
 		args = append(args, "--remote-control")
 	}
+	args = append(args, sessionNameArgs(s)...)
 	parts := []string{"claude", "--resume", shellQuote(s.ID)}
 	for _, arg := range args {
 		parts = append(parts, shellQuote(arg))

@@ -281,6 +281,40 @@ func TestTheSessionsBoxRenamesASession(t *testing.T) {
 	assert.Contains(t, m.claude.flash, "has no conversation yet")
 }
 
+// A resumed session has the name it was given as its title, and another
+// name Claude Code registered it under: r and enter, the name as it is,
+// registers the one it was given, by the session's own /rename.
+func TestRenamingToTheSameNameRegistersIt(t *testing.T) {
+	m := dockTestModel(t)
+	pane := newFakeClaudePane(t)
+	s := &m.claude.snapshot.Live[0]
+	toSessions(m)
+	require.True(t, m.sessions.list.Select("s20"))
+
+	pressKey(m, common.Hotkeys.SessionRename[0])
+	assert.Nil(t, press(m, "enter"), "a title Claude Code made isn't registered as its name")
+
+	s.Named, s.Name = true, "repo-41"
+	pressKey(m, common.Hotkeys.SessionRename[0])
+	cmd := press(m, "enter")
+	require.NotNil(t, cmd)
+	TeaUpdate(m, ExecuteTeaCmdWithTimeout(cmd, 2*time.Second))
+	_, _, sent := pane.state()
+	assert.Equal(t, []string{"/rename provider registry"}, sent)
+
+	for i := range m.claude.snapshot.Live {
+		if m.claude.snapshot.Live[i].ID == "s20" {
+			m.claude.snapshot.Live[i].Named, m.claude.snapshot.Live[i].Name = true, "provider registry"
+		}
+	}
+	pressKey(m, common.Hotkeys.SessionRename[0])
+	if cmd := press(m, "enter"); cmd != nil {
+		TeaUpdate(m, ExecuteTeaCmdWithTimeout(cmd, 2*time.Second))
+	}
+	_, _, sent = pane.state()
+	assert.Len(t, sent, 1, "registered under it already: nothing more is typed")
+}
+
 func TestRenamingARunningSessionThatIsAskingSomething(t *testing.T) {
 	m := dockTestModel(t)
 	transcript := filepath.Join(t.TempDir(), "s20.jsonl")

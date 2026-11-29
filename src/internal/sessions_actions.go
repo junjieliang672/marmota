@@ -245,7 +245,11 @@ func (m *model) renameClaudeSession(id, name string) tea.Cmd {
 		m.flashClaude("That session is no longer listed")
 		return nil
 	}
-	if name == s.DisplayTitle() {
+	// The same name again is still a rename for a running session Claude
+	// Code registered under another one, as it does a resumed session: its
+	// own /rename registers the name, so @name reaches it.
+	registered := !s.Live || !s.Named || s.IsCodex() || s.App != nil || s.Name == "" || s.Name == name
+	if name == s.DisplayTitle() && registered {
 		return nil
 	}
 	if s.App != nil {

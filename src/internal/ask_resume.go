@@ -172,8 +172,9 @@ func (m *model) resumeInBackground(r resumeTarget, question string) (tea.Cmd, er
 		args = append(args, codexsession.ModelArgs(model)...)
 		command = codexLaunch(append(args, "--", claudeask.Prompt(question, m.codexAskContext(), home))...)
 	} else {
-		command = claudeResumeCommand(r.id, append(claudeask.PermissionArgs(c.PermissionMode()),
-			claudeask.ChoiceArgs(model, effort)...), claudeask.Prompt(question, m.askContext(), home))
+		args := append(claudeask.PermissionArgs(c.PermissionMode()), claudeask.ChoiceArgs(model, effort)...)
+		command = claudeResumeCommand(r.id, append(args, sessionNameArgs(s)...),
+			claudeask.Prompt(question, m.askContext(), home))
 	}
 	cmd, err := m.resumeHidden(s, command)
 	if err != nil {
@@ -217,10 +218,25 @@ func resumeCommand(s claudesession.Session) string {
 		return codexLaunch(append([]string{"resume", s.ID}, codexsession.LaunchArgs()...)...)
 	}
 	command := "claude --resume " + shellQuote(s.ID) + " --dangerously-skip-permissions"
+	for _, arg := range sessionNameArgs(s) {
+		command += " " + shellQuote(arg)
+	}
 	if s.RemoteControl {
 		command += " --remote-control"
 	}
 	return command
+}
+
+// sessionNameArgs has a resumed Claude Code session keep the name it was
+// given (/rename): Claude Code reads that name from the transcript as the
+// session's title, but registers a resumed session under a name it derives
+// anew, "marmota-41", and that one is what @name in another session reaches.
+// The session then had two names, and the one you gave it mentioned nobody.
+func sessionNameArgs(s claudesession.Session) []string {
+	if title := strings.TrimSpace(s.Title); s.Named && title != "" && !s.IsCodex() {
+		return []string{"--name", title}
+	}
+	return nil
 }
 
 // claudeResumeCommand continues session id with prompt as its next message.

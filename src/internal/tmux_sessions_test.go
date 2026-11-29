@@ -245,6 +245,20 @@ func TestAMovedSessionResumesAsItRan(t *testing.T) {
 		movedSessionCommand(claudesession.Session{ID: "c3", PermissionMode: "default"}))
 }
 
+// A session that was given a name is resumed under it: Claude Code would
+// register it under a name of its own making, and @name in another session
+// reaches the registered one.
+func TestAResumedSessionKeepsTheNameItWasGiven(t *testing.T) {
+	named := claudesession.Session{ID: "a1", Title: "tide tables", Named: true, PermissionMode: "default"}
+	assert.Equal(t, "claude --resume a1 --permission-mode default --name 'tide tables'", movedSessionCommand(named))
+	assert.Equal(t, "claude --resume a1 --dangerously-skip-permissions --name 'tide tables'", resumeCommand(named))
+
+	titled := claudesession.Session{ID: "b2", Title: "Fix the login bug", PermissionMode: "default"}
+	assert.Equal(t, "claude --resume b2 --permission-mode default", movedSessionCommand(titled),
+		"a title Claude Code made is no name")
+	assert.Equal(t, "claude --resume b2 --dangerously-skip-permissions", resumeCommand(titled))
+}
+
 // tmuxSocketPath is where tmux keeps a server's socket, which a server
 // killed from outside can leave behind.
 func tmuxSocketPath(name string) string {

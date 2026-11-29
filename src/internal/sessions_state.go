@@ -143,7 +143,13 @@ func (m *model) refreshSessionsList() {
 	for _, g := range groups {
 		group := sessionsui.Group{Folder: g.Folder}
 		for _, s := range g.Sessions {
-			group.Rows = append(group.Rows, sessionsui.Row{ID: s.ID, Name: s.Name, Summary: s.DisplayTitle()})
+			row := sessionsui.Row{ID: s.ID, Name: s.Name, Summary: s.DisplayTitle()}
+			if s.Named {
+				// The name it was given is the one to rename from, not the
+				// one Claude Code registered a resumed session under.
+				row.Name = ""
+			}
+			group.Rows = append(group.Rows, row)
 		}
 		out = append(out, group)
 	}
