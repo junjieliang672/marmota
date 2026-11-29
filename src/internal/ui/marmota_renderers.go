@@ -158,6 +158,32 @@ func PromptRenderer(totalHeight int, totalWidth int) *rendering.Renderer {
 	return r
 }
 
+// DockAskRenderer draws the Ask box's frame, in heavy lines: it is right
+// under the preview, whose name is on the edge next to its own, and the two
+// were read one for the other (the user, 2026-11-29). The lines are Claude's
+// color, since what is written there goes to a session, and the color every
+// box with the keyboard has while it is written in.
+func DockAskRenderer(totalHeight int, totalWidth int, focused bool) *rendering.Renderer {
+	cfg := rendering.DefaultRendererConfig(totalHeight, totalWidth)
+	cfg.ContentFGColor = common.FooterFGColor
+	cfg.ContentBGColor = common.FooterBGColor
+	cfg.BorderRequired = true
+	cfg.BorderBGColor = common.FooterBGColor
+	cfg.BorderFGColor = lipgloss.Color(common.ClaudeAgentColor)
+	cfg.TitleFGColor = common.FooterFGColor
+	if focused {
+		cfg.BorderFGColor = common.FocusBorderColor()
+		cfg.TitleFGColor = common.FocusBorderColor()
+	}
+	cfg.Border = lipgloss.ThickBorder()
+	r, err := rendering.NewRenderer(cfg)
+	if err != nil {
+		slog.Error("Error in creating renderer. Falling back to default renderer", "error", err)
+		r = &rendering.Renderer{}
+	}
+	return r
+}
+
 // AskBarRenderer draws the Ask bar's frame.
 func AskBarRenderer(totalHeight int, totalWidth int) *rendering.Renderer {
 	return HelpMenuRenderer(totalHeight, totalWidth)

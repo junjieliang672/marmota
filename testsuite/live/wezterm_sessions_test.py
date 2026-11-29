@@ -519,7 +519,7 @@ def main() -> int:
             lines = screen(marmota).splitlines()
             side = lines[0].index("╮") + 1  # the sidebar's width
             details = next((i for i, line in enumerate(lines) if line.startswith("╭─ Details")), len(lines) - 3)
-            ask = next((i for i, line in enumerate(lines) if "╭─ Ask → " in line or "╭─ ✳ Sessions" in line),
+            ask = next((i for i, line in enumerate(lines) if "┏━ Ask → " in line or "╭─ ✳ Sessions" in line),
                        len(lines) - 3)
             return [line[:side] for line in lines[5:details]] + [line[side:] for line in lines[5:ask]]
 

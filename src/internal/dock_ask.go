@@ -263,7 +263,7 @@ func (m *model) dockAskRender() string {
 	if !box.shown() {
 		return ""
 	}
-	r := ui.DefaultFooterRenderer(box.h, box.w, m.dockAskOpen())
+	r := ui.DockAskRenderer(box.h, box.w, m.dockAskOpen())
 	target := m.dockAskShown()
 	m.loadAskHistory() // a draft left last time shows
 	name := m.newSessionName()

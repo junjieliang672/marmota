@@ -75,7 +75,8 @@ func TestTheScreenIsTheSidebarAndThePreviewOverTheSessions(t *testing.T) {
 	assert.True(t, strings.HasPrefix(foot, "╰─ "+filepath.Base(panel.location)), "a panel's folder is on its bottom edge: %q", foot)
 	assert.True(t, strings.HasPrefix(lines[0], "╭──"), "and its top edge is a line: %q", lines[0])
 	assert.Equal(t, l.details.y, l.panels[0].h, "and goes down to Details")
-	assert.True(t, strings.HasPrefix(at(lines, l.ask.x, l.ask.y), "╭─ Ask → "), "the Ask box under the preview: %q",
+	assert.True(t, strings.HasPrefix(at(lines, l.ask.x, l.ask.y), "┏━ Ask → "),
+		"the Ask box under the preview, in heavy lines so it isn't read for the preview's edge: %q",
 		lines[l.ask.y])
 	assert.Equal(t, rect{l.preview.x, l.preview.h, l.preview.w, askMinHeight}, l.ask)
 	assert.Equal(t, l.ask.y+l.ask.h, l.sessions.y, "over the Sessions box")
@@ -221,14 +222,14 @@ func TestTheBoxWithTheKeyboardHasTheFocusColor(t *testing.T) {
 		m.relayout()
 		var out []string
 		for _, line := range strings.Split(m.View(), "\n") {
-			for _, corner := range []string{"╭", "╰"} {
+			for _, corner := range []string{"╭", "╰", "┏"} { // the Ask box's frame is in heavy lines
 				pieces := strings.Split(line, corner)
 				for i, piece := range pieces[1:] {
 					// The corner is drawn in the color set last before it.
 					before := pieces[i]
 					at := strings.LastIndex(before, "\x1b[")
 					if text := ansi.Strip(piece); at >= 0 && strings.Contains(before[at:], focus) &&
-						strings.HasPrefix(text, "─ ") {
+						(strings.HasPrefix(text, "─ ") || strings.HasPrefix(text, "━ ")) {
 						out = append(out, strings.Fields(text)[1])
 					}
 				}
@@ -315,7 +316,7 @@ func TestWritingInTheAskBoxMovesNothing(t *testing.T) {
 
 	assert.Equal(t, before, l, "K: every box is where it was")
 	top := at(lines, l.ask.x, l.ask.y)
-	assert.True(t, strings.HasPrefix(top, "╭─ Ask → "), top)
+	assert.True(t, strings.HasPrefix(top, "┏━ Ask → "), top)
 	assert.Contains(t, at(lines, l.ask.x, l.ask.y+1), "› ", "its line is the one written in")
 	assert.Equal(t, l.preview.h, m.fileModel.filePreview.GetHeight(), "the preview is told its height")
 	assert.Contains(t, lines[len(lines)-1], "enter", "the status line has its keys")
