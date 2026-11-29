@@ -6,7 +6,7 @@
 #
 #   Fable 5.2  xhigh  fix-scroll   marmota   dev ●↑2  ctx 63%  wk 62% ↻ 3d4h
 #
-#   the model, its effort, the session's name when it has one
+#   the model, its effort, the session's name when it has one, on a band
 #   the folder, and in a git worktree the repository's folder and the worktree
 #   the branch: green, or yellow with ● for changes not committed; ↑ ↓ are
 #     the commits ahead of and behind its upstream
@@ -65,7 +65,34 @@ fi
 # The colors are the terminal's own 16; text with none is the grey Claude Code
 # gives a status line
 esc=$'\033'
-plain="$esc[0m" bright="$esc[97m" blue="$esc[34m" cyan="$esc[36m" green="$esc[32m" yellow="$esc[33m"
+plain="$esc[0m" band="$esc[1;7;34m" blue="$esc[34m" cyan="$esc[36m" green="$esc[32m" yellow="$esc[33m"
+# The band the session's name is on is the color of the one Marmota's preview
+# has: file_panel_border_active of the theme Marmota's config names, read
+# here without running a program. The terminal's blue when it isn't found
+toml_value() { # $1 a file, $2 a key: sets value to the key's, unquoted
+    value=""
+    local line
+    [ -r "$1" ] || return
+    while IFS= read -r line; do
+        case "$line" in
+            "$2 ="* | "$2="*)
+                value=${line#*=}
+                value=${value%%#[!0-9a-fA-F]*}
+                value=${value//[\"\' ]/}
+                return
+                ;;
+        esac
+    done < "$1"
+}
+marmota_dir=${XDG_CONFIG_HOME:-$HOME/.config}/marmota
+toml_value "$marmota_dir/config.toml" theme
+[ -z "$value" ] || toml_value "$marmota_dir/theme/$value.toml" file_panel_border_active
+case "$value" in
+    "#"[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+        band="$esc[1;7;38;2;$((16#${value:1:2}));$((16#${value:3:2}));$((16#${value:5:2}))m"
+        ;;
+esac
+
 # The icons, as their bytes, so that the file reads in any font. A terminal
 # draws one wider than its column, over what comes next: a space follows each
 icon_folder=$'\xef\x81\xbb'       # nf-fa-folder
@@ -125,8 +152,11 @@ build() {
     fi
     [ -z "$effort" ] || [ -z "$show_effort" ] || part "${#effort}" "$effort"
     if [ -n "$name" ] && [ -n "$show_name" ]; then
+        # On a band, as Marmota's preview has it, so the name is found at a
+        # glance: the color of the preview's band, the text the color of the
+        # terminal's background
         columns "$name"
-        part "$n" "$bright$name"
+        part $((n + 2)) "$band $name "
     fi
     if [ -n "$folder" ] && [ -n "$show_folder" ]; then
         columns "$folder"
