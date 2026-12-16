@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -70,10 +71,10 @@ func agyCommand(args ...string) string {
 }
 
 // collectAgySessions lists the agy sessions that run in Marmota's tmux, off
-// the screen's loop: each window named for agy whose session has started a
-// turn. A window whose session has no id yet is the Ask box's start, which
-// shows its own row until then. It names each window for its session once
-// the id is known.
+// the screen's loop: each window named for agy. agy names a session only as
+// its first turn starts: until then, as for one >agy opened, the window is
+// listed as a session starting, by its window's name (see agyUnnamed). It
+// names each window for its session once the id is known.
 func collectAgySessions() []claudesession.Session {
 	if !useTmuxSessions() || !tmuxServerRunning() {
 		return nil
@@ -89,12 +90,15 @@ func collectAgySessions() []claudesession.Session {
 	states := agysession.States(agyStatesDir())
 	var out []claudesession.Session
 	for _, w := range windows {
-		who, _, ok := sessionhost.SessionOf(w.Name)
+		who, id, ok := sessionhost.SessionOf(w.Name)
 		if !ok || who != agent.Antigravity {
 			continue
 		}
 		st, known := states[w.PaneID]
 		if !known || st.ConversationID == "" {
+			if !strings.HasPrefix(id, temporaryWindow) { // a program's own, never listed
+				out = append(out, agyUnnamed(w, st))
+			}
 			continue
 		}
 		if name := agent.Antigravity.Window(st.ConversationID); w.Name != name {
@@ -130,6 +134,37 @@ func agySession(w sessionhost.Window, st agysession.State) claudesession.Session
 		}
 	}
 	return s
+}
+
+// agyUnnamed is a window whose agy session hasn't started a turn, so has no
+// id: listed as starting, by its window's name, and waiting for its first
+// message, unless the state agy last gave says it works. Its pane is read
+// for what it asks first, such as whether to trust its folder.
+func agyUnnamed(w sessionhost.Window, st agysession.State) claudesession.Session {
+	s := claudesession.Session{ID: w.Name, Agent: agent.Antigravity, Cwd: w.Cwd, Live: true, Starting: true,
+		Status: claudesession.StatusIdle, TTY: w.TTY, StartedAt: st.At}
+	if st.Status() == claudesession.StatusWorking {
+		s.Status, s.PendingTool = claudesession.StatusWorking, "starting"
+	}
+	return s
+}
+
+// withoutAgyStarts leaves out the unnamed agy windows that sessions the Ask
+// box started run in: the box shows a row of its own for each until agy
+// names it.
+func (m *model) withoutAgyStarts(sessions []claudesession.Session) []claudesession.Session {
+	return slices.DeleteFunc(sessions, func(s claudesession.Session) bool {
+		if !s.Starting {
+			return false
+		}
+		pane, ok := m.weztermPaneForSession(s)
+		for _, st := range m.ask.starts {
+			if ok && st.agent == agent.Antigravity && st.paneID == pane.PaneID {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // agyTitles gives sessions the titles agy keeps for them.

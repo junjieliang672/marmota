@@ -72,7 +72,7 @@ func (agyDriver) startSession(m *model, folder, id, question string) (tea.Cmd, e
 // findStart is the agy session listed in the pane the start opened.
 func (agyDriver) findStart(m *model, st *askStart) (claudesession.Session, bool) {
 	for _, s := range m.claude.snapshot.Live {
-		if s.AgentID() != agent.Antigravity {
+		if s.AgentID() != agent.Antigravity || s.Starting { // not named yet
 			continue
 		}
 		if s.ID == st.id {

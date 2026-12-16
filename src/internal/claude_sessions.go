@@ -296,7 +296,7 @@ func (m *model) applyClaudeSessionsSnapshot(msg claudeSessionsSnapshotMsg) tea.C
 		m.claude.panes = msg.panes
 	}
 	m.mergeCodexSessions(msg.codex)
-	m.claude.snapshot.Live = append(m.claude.snapshot.Live, withoutTemporary(msg.agy)...)
+	m.claude.snapshot.Live = append(m.claude.snapshot.Live, m.withoutAgyStarts(withoutTemporary(msg.agy))...)
 	for _, s := range withoutTemporary(msg.starting) {
 		if _, askStarted := m.ask.starts[s.ID]; !askStarted { // the Ask box shows its own
 			m.claude.snapshot.Live = append(m.claude.snapshot.Live, s)
