@@ -27,6 +27,7 @@ import (
 // beside Marmota, which Remote Control also lists.
 func appTestModel(t *testing.T) *model {
 	t.Helper()
+	setForTest(t, &common.Config.RemoteSessions, true)
 	m := dockTestModel(t)
 	for i := range m.claude.snapshot.Live {
 		if m.claude.snapshot.Live[i].ID == "s20" {
@@ -161,6 +162,7 @@ func TestNotLoggedInSaysHowToLogIn(t *testing.T) {
 // The Sessions box is always on screen, so claude.ai is asked whether or not
 // Details and the Ask box are put away.
 func TestTheRefreshAsksOnceAtATime(t *testing.T) {
+	setForTest(t, &common.Config.RemoteSessions, true)
 	m := dockTestModel(t)
 	appSessionsAutoRefresh = true
 	t.Cleanup(func() { appSessionsAutoRefresh = false })
@@ -182,6 +184,27 @@ func TestTheRefreshAsksOnceAtATime(t *testing.T) {
 	m.toggleFooterController()
 	require.False(t, m.toggleFooter)
 	assert.NotNil(t, m.appSessionsRefreshCmd(), "with Details put away too: the Sessions box stays")
+}
+
+// Off, as remote_sessions is unless set, claude.ai is never asked, and the
+// Sessions box doesn't wait for it to settle its height.
+func TestTheRemoteSectionIsOffUnlessRemoteSessionsIsSet(t *testing.T) {
+	require.False(t, common.Config.RemoteSessions, "off by default")
+	setForTest(t, &appSessionsAutoRefresh, true)
+	asked := false
+	setForTest(t, &listAppSessions, func(context.Context) ([]claudecloud.Session, error) {
+		asked = true
+		return nil, nil
+	})
+	m := dockTestModel(t)
+
+	assert.Nil(t, m.appSessionsRefreshCmd(), "claude.ai isn't asked")
+	assert.Nil(t, scheduleAppSessionsTick(), "nor asked again later")
+	assert.False(t, asked)
+	assert.True(t, m.sessionsListed(), "the box doesn't wait for claude.ai")
+
+	m.app.listed = []claudecloud.Session{{ID: "cse_01b1", Title: "b1", Connected: true}}
+	assert.Empty(t, m.appSessions(), "a list it holds isn't shown")
 }
 
 func TestThePreviewOfARemoteSessionSaysWhereItIs(t *testing.T) {

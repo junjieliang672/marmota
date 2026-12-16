@@ -28,7 +28,14 @@ import (
 // computers, as claude.ai lists them (Remote Control ones, the Claude app's
 // list). Marmota only shows them; enter opens one in the Claude app, where
 // everything else is done. Sessions on this computer stay in the box above,
-// so those claude.ai lists too are left out here.
+// so those claude.ai lists too are left out here. It is off unless
+// remote_sessions is set: then claude.ai is never asked, and the box lists
+// this computer's sessions only.
+
+// remoteSessionsOn says whether the Remote section is on.
+func remoteSessionsOn() bool {
+	return common.Config.RemoteSessions
+}
 
 const (
 	// appSessionsInterval is how often claude.ai is asked.
@@ -130,6 +137,9 @@ type appOpenedMsg struct {
 }
 
 func scheduleAppSessionsTick() tea.Cmd {
+	if !remoteSessionsOn() {
+		return nil
+	}
 	return tea.Tick(appSessionsInterval, func(time.Time) tea.Msg { return appSessionsTickMsg{} })
 }
 
@@ -142,7 +152,7 @@ func (m *model) applyAppSessionsTick() tea.Cmd {
 // is under way: the keychain, the request and
 // reading this computer's sessions all happen off the screen's loop.
 func (m *model) appSessionsRefreshCmd() tea.Cmd {
-	if !appSessionsAutoRefresh || m.app.inflight {
+	if !remoteSessionsOn() || !appSessionsAutoRefresh || m.app.inflight {
 		return nil
 	}
 	m.app.inflight = true
@@ -273,7 +283,7 @@ func (m *model) appSessions() []claudesession.Session {
 	// too, and which of its rows are theirs isn't known until then. Shown
 	// sooner, they would be rows of the Remote section for a moment, with
 	// the ones their ended sessions leave on claude.ai, and then go.
-	if len(m.app.listed) == 0 || !m.claude.loaded {
+	if !remoteSessionsOn() || len(m.app.listed) == 0 || !m.claude.loaded {
 		return nil
 	}
 	here := map[string]bool{}

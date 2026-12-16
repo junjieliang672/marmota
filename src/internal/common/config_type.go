@@ -78,6 +78,7 @@ type ConfigType struct {
 	ComputerName           string `toml:"computer_name"             comment:"\nThe name the Ask box shows for this computer, where a session runs. (Leave blank for its hostname, without the domain.)"`
 	ShelfApp               string `toml:"shelf_app"                 comment:"\nThe macOS app the send_to_shelf key (Y) hands files to, such as Yoink or Dropover. (Leave blank for Marmota's own shelf, y-shelf, at the right edge of the screen.)"`
 	CodexCommand           string `toml:"codex_command"             comment:"\nThe codex program Codex sessions start with. (Leave blank for the newest one on PATH or in the ChatGPT app. No -c or --config: with one, Codex runs the session out of Marmota's sight.)"`
+	RemoteSessions         bool   `toml:"remote_sessions"           comment:"\nList the account's Claude Code sessions on other computers, as claude.ai has them, in a Remote section at the Sessions box's foot. (Off: Marmota doesn't ask claude.ai, and lists this computer's sessions only.)"`
 	CdOnQuit               bool   `toml:"cd_on_quit"                comment:"\nCd on quit: when you quit, your shell moves to the folder you were in (through the y shell function build.sh writes)"`
 	DefaultOpenFilePreview bool   `toml:"default_open_file_preview" comment:"\nWhether to open file preview automatically every time Marmota is opened."`
 	ShowImagePreview       bool   `toml:"show_image_preview"        comment:"\nWhether to show image preview."`

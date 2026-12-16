@@ -405,7 +405,7 @@ func (m *model) dockSessionLineCount() int {
 // sessionsListed reports whether both lists have answered once: this
 // computer's sessions, and claude.ai's (or that it can't be asked).
 func (m *model) sessionsListed() bool {
-	return m.claude.loaded && (m.app.answered || !appSessionsAutoRefresh)
+	return m.claude.loaded && (m.app.answered || !appSessionsAutoRefresh || !remoteSessionsOn())
 }
 
 // dockRowsBefore is the lines the Sessions box had when Marmota last ran, 0

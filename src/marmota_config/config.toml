@@ -56,6 +56,12 @@ computer_name = ""
 # can't see it.
 codex_command = ""
 
+#-- Remote sessions
+# List the account's Claude Code sessions on other computers, as claude.ai
+# lists them, in a Remote section at the Sessions box's foot. Off: Marmota
+# doesn't ask claude.ai, and the box lists this computer's sessions only.
+remote_sessions = false
+
 #-- cd on quit
 # Should we cd the shell to the last directory open in Marmota when the
 # program exits? 
