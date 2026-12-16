@@ -297,32 +297,38 @@ install_session_skill() {
 }
 install_session_skill
 
-# Claude Code's look, on a computer that has Claude Code: the settings of
+# The look of the agents' sessions, so that one beside Marmota looks the same
+# whichever runs it: on a computer that has Claude Code, the settings of
 # scripts/claude/settings.json (its theme) and the status line
-# scripts/claude/statusline.sh, in Claude Code's settings.json. A setting you
+# scripts/claude/statusline.sh in its settings.json; on one that has agy, the
+# same status line in agy's; on one that has Codex, which takes no status line
+# of a program's, the items of its own that come nearest. A setting you
 # already have stays as you set it. So does a status line of your own, unless
 # it is the script Marmota's began as (known by the checksum of its lines of
 # code): that one gives way to Marmota's. The status line is named where it
 # is in this repository, not copied: a change to it shows in git, and is on
-# your other computers with the next pull. The settings as they were are kept
-# beside the file.
-setup_claude_look() {
-    local dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-    local look="$REPO/scripts/claude/settings.json" line="$REPO/scripts/claude/statusline.sh"
-    [[ -d $dir ]] || command -v claude &>/dev/null || return 0
+# your other computers with the next pull. A file as it was is kept beside
+# it.
+
+# have_jq installs jq with Homebrew when it is missing: the status line reads
+# the session with it, and the settings are written with it
+have_jq() {
     if ! command -v jq &>/dev/null && command -v brew &>/dev/null; then
-        echo "Installing jq (Claude Code's status line reads the session with it)..."
+        echo "Installing jq (the agents' status line reads the session with it)..."
         brew install jq
     fi
-    if ! command -v jq &>/dev/null; then
-        echo "Skipped Claude Code's look: it needs jq (brew install jq, or apt install jq)"
-        return 0
-    fi
+    command -v jq &>/dev/null
+}
 
-    local settings="$dir/settings.json" was="{}"
+# set_up_look writes Marmota's status line, and the settings of $3 (a JSON
+# file, or none) you don't have, in the settings.json $1 of the agent $2
+set_up_look() {
+    local settings=$1 agent=$2 look=$3 line="$REPO/scripts/claude/statusline.sh"
+    local dir=${settings%/*}
+    local was="{}"
     [[ -s $settings ]] && was="$(cat "$settings")"
     if ! jq -e 'type == "object"' <<< "$was" &>/dev/null; then
-        echo "Left Claude Code's look as it is: jq can't read $settings"
+        echo "Left $agent's look as it is: jq can't read $settings"
         return 0
     fi
 
@@ -337,9 +343,9 @@ setup_claude_look() {
 
     local command now what
     command="$(printf '%q' "$line")"
-    now="$(jq --arg command "$command" --argjson began "$began" --slurpfile look "$look" '
+    now="$(jq --arg command "$command" --argjson began "$began" --argjson look "$(if [[ -n $look ]]; then cat "$look"; else echo '{}'; fi)" '
         . as $yours
-        | . + ($look[0] | with_entries(select(.key as $key | $yours | has($key) | not)))
+        | . + ($look | with_entries(select(.key as $key | $yours | has($key) | not)))
         | if has("statusLine") | not then
             .statusLine = {type: "command", command: $command}
           elif $began or ((.statusLine.command? // "") | tostring | endswith("/scripts/claude/statusline.sh")) then
@@ -361,13 +367,70 @@ setup_claude_look() {
             note=" (as it was: $backup)"
         fi
         (umask 077 && printf '%s\n' "$now" > "$settings") || return 0
-        echo "Set up Claude Code's look in $settings: $what$note"
+        echo "Set up $agent's look in $settings: $what$note"
     fi
     if ! jq -e --arg command "$command" '.statusLine.command? == $command' <<< "$now" &>/dev/null; then
-        echo "Claude Code's status line is yours, as you set it: Marmota's is $line"
+        echo "$agent's status line is yours, as you set it: Marmota's is $line"
     fi
 }
+
+setup_claude_look() {
+    local dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    [[ -d $dir ]] || command -v claude &>/dev/null || return 0
+    if ! have_jq; then
+        echo "Skipped Claude Code's look: it needs jq (brew install jq, or apt install jq)"
+        return 0
+    fi
+    set_up_look "$dir/settings.json" "Claude Code" "$REPO/scripts/claude/settings.json"
+}
 setup_claude_look
+
+setup_agy_look() {
+    local dir="$HOME/.gemini/antigravity-cli"
+    [[ -d $dir ]] || command -v agy &>/dev/null || return 0
+    if ! have_jq; then
+        echo "Skipped agy's look: it needs jq (brew install jq, or apt install jq)"
+        return 0
+    fi
+    set_up_look "$dir/settings.json" "agy" ""
+}
+setup_agy_look
+
+# Codex draws its status line itself, of items it knows ([tui] status_line in
+# its config.toml): those that say what Marmota's says, in its order, the
+# model with its effort, the folder, the branch, the context left and the
+# week's limit. Codex names a session it hasn't been given a name for by its
+# id, so the name is left out. A status_line of your own stays; Codex writes
+# the one /statusline sets there too.
+setup_codex_look() {
+    local dir="${CODEX_HOME:-$HOME/.codex}"
+    [[ -d $dir ]] || command -v codex &>/dev/null || return 0
+    local config="$dir/config.toml"
+    local items='status_line = ["model-with-reasoning", "project-name", "git-branch", "context-remaining", "weekly-limit"]'
+    if [[ -f $config ]] && grep -qE '^[[:space:]]*(tui\.)?status_line[[:space:]]*=' "$config"; then
+        grep -qxF "$items" "$config" ||
+            echo "Codex's status line is yours, as you set it in $config"
+        return 0
+    fi
+    local now note=""
+    if [[ -f $config ]] && grep -qE '^[[:space:]]*\[tui\][[:space:]]*(#.*)?$' "$config"; then
+        # under the [tui] table you have, first in it
+        now="$(awk -v items="$items" '{ print } !done && /^[[:space:]]*\[tui\][[:space:]]*(#.*)?$/ { print items; done = 1 }' "$config")"
+    else
+        now=""
+        [[ -s $config ]] && now="$(cat "$config")"$'\n\n'
+        now+="[tui]"$'\n'"$items"
+    fi
+    mkdir -p "$dir"
+    if [[ -s $config ]]; then
+        local backup="$config.bak-$(date +%Y%m%d-%H%M%S)"
+        cp -p "$config" "$backup"
+        note=" (as it was: $backup)"
+    fi
+    (umask 077 && printf '%s\n' "$now" > "$config") || return 0
+    echo "Set up Codex's status line in $config$note"
+}
+setup_codex_look
 
 # Update user config with missing fields
 echo "Updating user config with missing fields..."

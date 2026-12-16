@@ -1,8 +1,9 @@
 #!/bin/bash
 
-# Claude Code's status line, as Marmota sets it up: build.sh names this file
-# as statusLine in Claude Code's settings.json, unless you have a status line
-# of your own. One line, the colors your terminal's scheme has:
+# The status line of Claude Code and agy, as Marmota sets it up: build.sh
+# names this file as statusLine in each one's settings.json, unless you have
+# a status line of your own, so a session looks the same beside Marmota
+# whichever runs it. One line, the colors your terminal's scheme has:
 #
 #   Fable 5.2  xhigh  fix-scroll   marmota   dev ●↑2  ctx 63%  wk 62% ↻ 3d4h
 #
@@ -19,23 +20,43 @@
 # session's name and the folder.
 #
 # Claude Code runs this with the session as JSON on stdin and the pane's
-# width in COLUMNS. It needs jq, and a Nerd Font for the icons.
+# width in COLUMNS; agy with JSON of nearly the same shape, the width in it.
+# agy names its model with the effort after it, "Gemini 4 Hydrogen (XHigh)",
+# and keeps a limit for each kind of model, its own and other companies'.
+# It needs jq, and a Nerd Font for the icons.
 
 input=$(cat)
 
 # Everything the line shows, read by one jq (@sh quotes each value for eval)
-model="" effort="" name="" cwd="" worktree="" ctx="" week="" resets="" cold=""
+model="" effort="" name="" cwd="" worktree="" ctx="" week="" resets="" cold="" width_given=""
 eval "$(jq -r '
-    @sh "model=\(.model.display_name // "")",
-    @sh "effort=\(.effort.level // "")",
-    @sh "name=\(.session_name // "")",
+    (.effort.level // .model.effort // "") as $effort
+    # the week: Claude Code says how much of it is used, agy how much is
+    # left of the limit the model draws on
+    | (if .rate_limits.seven_day.used_percentage != null then
+          {left: (100 - (.rate_limits.seven_day.used_percentage | round)),
+           resets: .rate_limits.seven_day.resets_at}
+       else
+          (.quota // {})[if (.model.id // .model.display_name // "") | test("^(gemini|orchestrator)"; "i")
+                         then "gemini-weekly" else "3p-weekly" end] // {}
+          | {left: (.remaining_fraction | if . == null then null else . * 100 | round end),
+             resets: (.reset_in_seconds | if . == null then null else now + . end)}
+       end) as $week
+    | @sh "model=\((.model.display_name // "") as $m
+        | if $effort != "" and ($m | ascii_downcase | endswith("(" + ($effort | ascii_downcase) + ")"))
+          then $m | sub(" *\\([^()]*\\)$"; "") else $m end)",
+    @sh "effort=\($effort)",
+    @sh "name=\(.session_name // .conversation_title // "")",
     @sh "cwd=\(.workspace.current_dir // .cwd // "")",
     @sh "worktree=\(.workspace.git_worktree // .worktree.name // "")",
     @sh "ctx=\(.context_window.remaining_percentage | if . == null then "" else round end)",
-    @sh "week=\(.rate_limits.seven_day.used_percentage | if . == null then "" else 100 - round end)",
-    @sh "resets=\(.rate_limits.seven_day.resets_at | if . == null then "" else floor end)",
-    @sh "cold=\(if .prompt_cache.caching_observed == true and .prompt_cache.warm == false then "1" else "" end)"
+    @sh "week=\($week.left // "")",
+    @sh "resets=\($week.resets | if . == null then "" else floor end)",
+    @sh "cold=\(if .prompt_cache.caching_observed == true and .prompt_cache.warm == false then "1" else "" end)",
+    @sh "width_given=\(.terminal_width // "")"
 ' <<< "$input" 2>/dev/null)"
+# agy gives the width in the JSON, not in COLUMNS
+[ -n "$COLUMNS" ] || COLUMNS=$width_given
 
 # Git, in one run that takes no lock: the branch, what it is ahead and behind
 # by, and whether a tracked file has changes
