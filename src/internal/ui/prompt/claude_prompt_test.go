@@ -7,13 +7,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/junjieliang672/marmota/src/internal/common"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 func TestGetPromptAction_Claude_NoArgs(t *testing.T) {
 	action, err := getPromptAction(false, "claude", defaultTestCwd)
 
 	require.NoError(t, err)
-	assert.Equal(t, common.ClaudeAction{}, action)
+	assert.Equal(t, common.AgentAction{Agent: agent.Claude}, action)
 }
 
 func TestGetPromptAction_Claude_RejectsArguments(t *testing.T) {
@@ -44,19 +45,19 @@ func TestGetPromptAction_Claude_RemoteControl(t *testing.T) {
 	action, err := getPromptAction(false, "claude rc", defaultTestCwd)
 
 	require.NoError(t, err)
-	assert.Equal(t, common.ClaudeAction{RemoteControl: true}, action)
+	assert.Equal(t, common.AgentAction{Agent: agent.Claude, RemoteControl: true}, action)
 }
 
-func TestClaudeAction_String(t *testing.T) {
-	a := common.ClaudeAction{}
+func TestAgentAction_String(t *testing.T) {
+	a := common.AgentAction{Agent: agent.Claude}
 
-	assert.Equal(t, "ClaudeAction (smart-layout, skip-permissions)", a.String())
-	assert.Equal(t, "ClaudeAction (smart-layout, skip-permissions, remote-control)",
-		common.ClaudeAction{RemoteControl: true}.String())
+	assert.Equal(t, "AgentAction cc (beside Marmota, skip-permissions)", a.String())
+	assert.Equal(t, "AgentAction cc (beside Marmota, skip-permissions, remote-control)",
+		common.AgentAction{Agent: agent.Claude, RemoteControl: true}.String())
 }
 
-func TestClaudeAction_ImplementsModelAction(t *testing.T) {
-	var _ common.ModelAction = common.ClaudeAction{}
+func TestAgentAction_ImplementsModelAction(t *testing.T) {
+	var _ common.ModelAction = common.AgentAction{}
 }
 
 func TestDefaultCommandSlice_ClaudeEntry(t *testing.T) {
@@ -64,7 +65,7 @@ func TestDefaultCommandSlice_ClaudeEntry(t *testing.T) {
 
 	var claudeCmd *promptCommand
 	for i := range cmds {
-		if cmds[i].command == ClaudeCommand {
+		if cmds[i].command == "claude" {
 			claudeCmd = &cmds[i]
 			break
 		}
@@ -72,7 +73,7 @@ func TestDefaultCommandSlice_ClaudeEntry(t *testing.T) {
 
 	require.NotNil(t, claudeCmd)
 	assert.Equal(t, "claude", claudeCmd.usage)
-	assert.Contains(t, claudeCmd.description, "--dangerously-skip-permissions")
+	assert.Contains(t, claudeCmd.description, "skipping permissions")
 	assert.Contains(t, claudeCmd.description, "claude:")
 	assert.Contains(t, claudeCmd.description, "claude rc:")
 	assert.Contains(t, claudeCmd.description, "--remote-control")

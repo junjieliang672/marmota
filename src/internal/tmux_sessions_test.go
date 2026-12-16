@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
 )
@@ -74,7 +75,7 @@ func TestASessionStartsInTmuxAndIsReadAndTypedInto(t *testing.T) {
 	wez := newFakeWezterm(t, marmotaTab())
 	restoreSeams(t)
 
-	paneID, err := m.launchParkedAgent(t.TempDir(), fakeAgent, managedAgentProviderClaude, "abc")
+	paneID, err := m.launchParkedAgent(t.TempDir(), fakeAgent, agent.Claude, "abc")
 	require.NoError(t, err)
 	assert.Less(t, paneID, 0, "a tmux window's pane")
 	for _, cmd := range wez.commands {
@@ -125,9 +126,9 @@ func TestShowingSessionsUsesOnePaneBesideMarmota(t *testing.T) {
 	m := newClaudeTestModel(t)
 	wez := newFakeWezterm(t, marmotaTab())
 
-	first, err := m.launchParkedAgent(t.TempDir(), "sleep 60", managedAgentProviderClaude, "one")
+	first, err := m.launchParkedAgent(t.TempDir(), "sleep 60", agent.Claude, "one")
 	require.NoError(t, err)
-	second, err := m.launchParkedAgent(t.TempDir(), "sleep 60", managedAgentProviderClaude, "two")
+	second, err := m.launchParkedAgent(t.TempDir(), "sleep 60", agent.Claude, "two")
 	require.NoError(t, err)
 
 	_, err = m.showTmuxPane(first, "one", false)
@@ -171,9 +172,9 @@ func TestAPaneWhoseViewEndedGivesWayToANewOne(t *testing.T) {
 	m := newClaudeTestModel(t)
 	wez := newFakeWezterm(t, marmotaTab())
 
-	first, err := m.launchParkedAgent(t.TempDir(), "sleep 60", managedAgentProviderClaude, "one")
+	first, err := m.launchParkedAgent(t.TempDir(), "sleep 60", agent.Claude, "one")
 	require.NoError(t, err)
-	second, err := m.launchParkedAgent(t.TempDir(), "sleep 60", managedAgentProviderClaude, "two")
+	second, err := m.launchParkedAgent(t.TempDir(), "sleep 60", agent.Claude, "two")
 	require.NoError(t, err)
 	_, err = m.showTmuxPane(first, "one", false)
 	require.NoError(t, err)
@@ -197,7 +198,7 @@ func TestARestartedMarmotaFindsTheSessionsInTmux(t *testing.T) {
 	ownTmux(t)
 	m := newClaudeTestModel(t)
 	newFakeWezterm(t, marmotaTab())
-	_, err := m.launchParkedAgent(t.TempDir(), fakeAgent, managedAgentProviderClaude, "kept")
+	_, err := m.launchParkedAgent(t.TempDir(), fakeAgent, agent.Claude, "kept")
 	require.NoError(t, err)
 	before, err := listTmuxPanes()
 	require.NoError(t, err)

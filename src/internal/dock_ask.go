@@ -18,7 +18,6 @@ import (
 	"github.com/junjieliang672/marmota/src/internal/ui/statusline"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
-	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 )
 
 // The Ask box is under the preview, as wide as it, above the Sessions box:
@@ -82,8 +81,7 @@ func (m *model) openDockAsk(target string) tea.Cmd {
 	m.loadAskHistory()
 	// What a new session gets when the box keeps Claude Code's choices.
 	m.ask.defaultModel, m.ask.defaultEffort = claudeask.Defaults(filepath.Dir(claudeProjectsDir()))
-	m.ask.codexModel, _ = codexsession.Defaults(codexHome())
-	m.sessions.composer.SetCodexModels(codexsession.Models(codexHome()), m.ask.codexModel)
+	m.setAskOffers()
 	// The context sent with a question says what git shows: read it again.
 	cmds = append(cmds, m.sessions.composer.Focus(), m.sessionsSelectionChanged(), m.freshGitStatusCmd())
 	return tea.Batch(cmds...)
@@ -212,11 +210,7 @@ func (m *model) mentionInAskDraft() {
 // newSessionName says where the Ask box writes when it starts a session:
 // "new Codex session in web".
 func (m *model) newSessionName() string {
-	agent := "Claude Code"
-	if m.askStartsCodex() {
-		agent = "Codex"
-	}
-	return "new " + agent + " session in " + folderName(m.sessionsHere())
+	return "new " + m.askAgent().Name() + " session in " + folderName(m.sessionsHere())
 }
 
 // askSidePadding is the space each side of the Ask box's lines, inside its
@@ -295,12 +289,12 @@ func (m *model) dockAskLines(width, rows int) []string {
 
 // dockAskEdge is the Ask box's bottom edge, within width: the program,
 // model and effort a message runs with, the computer, and the key that
-// writes; for a new session its permission mode in the computer's place.
-// Short of room the computer goes first, then what it runs with.
+// writes; for a new session that it skips permissions, in the computer's
+// place. Short of room the computer goes first, then what it runs with.
 func (m *model) dockAskEdge(s claudesession.Session, width int) string {
 	where := ansi.Strip(dockHostLine(s.Host, width))
 	if s.ID == "" {
-		where = "⏵⏵ " + claudeask.PermissionModeLabel(m.sessions.composer.PermissionMode())
+		where = bypassLabel
 	}
 	parts := []string{ansi.Strip(m.dockAgentLine(s, width)), where}
 	switch key := firstKey(common.Hotkeys.OpenAskBar); {
@@ -400,18 +394,13 @@ func (m *model) dockAskLastTurn(s claudesession.Session, width int, draft string
 // choices.
 func (m *model) dockAgentLine(s claudesession.Session, width int) string {
 	st := dockStyles()
-	codex, model, effort := s.IsCodex(), s.Model, s.Effort
+	id, model, effort := s.AgentID(), s.Model, s.Effort
 	if s.ID == "" {
 		c := &m.sessions.composer
-		codex = c.StartsCodex()
+		id = c.Agent()
 		model, effort = c.Choices()
-		switch {
-		case codex:
-			model, effort = firstNonEmpty(model, m.ask.codexModel), c.CodexStartEffort()
-		default:
-			model, effort = firstNonEmpty(model, m.ask.defaultModel), firstNonEmpty(effort, m.ask.defaultEffort)
-		}
-		model, effort = firstNonEmpty(model, "default"), firstNonEmpty(effort, "default")
+		defaultModel, defaultEffort := c.Defaults()
+		model, effort = firstNonEmpty(model, defaultModel, "default"), firstNonEmpty(effort, defaultEffort, "default")
 	} else if ch := m.ask.change; ch.id == s.ID {
 		model, effort = firstNonEmpty(ch.model, model), firstNonEmpty(ch.effort, effort)
 	}
@@ -423,12 +412,9 @@ func (m *model) dockAgentLine(s claudesession.Session, width int) string {
 		parts = append(parts, effort)
 	}
 	if len(parts) == 0 {
-		parts = []string{"Claude Code"}
-		if codex {
-			parts = []string{"Codex"}
-		}
+		parts = []string{id.Name()}
 	}
-	tag := common.AgentTag(codex, common.FooterBGColor)
+	tag := common.AgentTag(id, common.FooterBGColor)
 	return tag + st.val.Render(ansi.Truncate(" "+strings.Join(parts, " · "), max(1, width-ansi.StringWidth(tag)), "…"))
 }
 
@@ -518,22 +504,14 @@ func (m *model) dockAskStatusLine() string {
 func (m *model) dockAskKeys() []statusline.Hotkey {
 	sending := m.askSending()
 	keys := []statusline.Hotkey{{Key: "enter", Description: "send"}} //nolint:goconst // the key's name
-	if sending.New {
-		other := "Codex"
-		if m.askStartsCodex() {
-			other = "Claude Code"
-		}
-		keys = append(keys, statusline.Hotkey{Key: firstKey(common.Hotkeys.AskChooseAgent), Description: other})
+	if next := m.askAgent().Next(); sending.New && next != m.askAgent() {
+		keys = append(keys, statusline.Hotkey{Key: firstKey(common.Hotkeys.AskChooseAgent), Description: next.Name()})
 	}
 	if !sending.Fixed || sending.Change {
 		// What a new session starts with, or a running Codex session's next message.
 		keys = append(keys,
 			statusline.Hotkey{Key: firstKey(common.Hotkeys.AskChooseModel), Description: "model"},
 			statusline.Hotkey{Key: firstKey(common.Hotkeys.AskChooseEffort), Description: "effort"})
-	}
-	if !sending.Fixed {
-		keys = append(keys,
-			statusline.Hotkey{Key: firstKey(common.Hotkeys.AskChoosePermissionMode), Description: "permissions"})
 	}
 	if sending.New {
 		resume := "resume one"

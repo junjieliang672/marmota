@@ -21,6 +21,7 @@ import (
 	"sync"
 
 	variable "github.com/junjieliang672/marmota/src/config"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
 )
@@ -223,7 +224,7 @@ func listHostSessions(name string, tracker *claudesession.Tracker) ([]claudesess
 		pane := tmuxPaneOf(name, w)
 		panes = append(panes, pane)
 		prefix, id, _ := sessionhost.SessionOf(w.Name)
-		if prefix != sessionhost.ClaudePrefix {
+		if prefix != agent.Claude {
 			continue
 		}
 		s, listed := byID[id]

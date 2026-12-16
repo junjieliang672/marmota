@@ -31,6 +31,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	variable "github.com/junjieliang672/marmota/src/config"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
@@ -215,7 +216,7 @@ func codexWindowOf(paneID int) string {
 		return ""
 	}
 	prefix, id, _ := sessionhost.SessionOf(ref.name)
-	if prefix != sessionhost.CodexPrefix || strings.HasPrefix(id, unnamedWindow) {
+	if prefix != agent.Codex || strings.HasPrefix(id, unnamedWindow) {
 		return ""
 	}
 	return id
@@ -226,7 +227,7 @@ func codexWindowOf(paneID int) string {
 // the session's window by that.
 func nameCodexWindow(paneID int, id string) {
 	ref, ok := tmuxPanes.ref(paneID)
-	name := sessionhost.NameFor(sessionhost.CodexPrefix, id)
+	name := agent.Codex.Window(id)
 	if !ok || ref.host != "" || ref.name == name || id == "" {
 		return
 	}
@@ -366,15 +367,11 @@ func tmuxCloseWindow(id int) error {
 
 // tmuxWindowName names the window of a session: by its id when it is known,
 // so the window says whose it is.
-func tmuxWindowName(provider managedAgentProvider, id string) string {
-	prefix := sessionhost.ClaudePrefix
-	if provider == managedAgentProviderCodex {
-		prefix = sessionhost.CodexPrefix
-	}
+func tmuxWindowName(provider agent.ID, id string) string {
 	if id == "" {
 		id = "new-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	}
-	return sessionhost.NameFor(prefix, id)
+	return provider.Window(id)
 }
 
 // tmuxSessionsOn reports whether new sessions start in tmux.
@@ -388,7 +385,7 @@ func (m *model) tmuxSessionsOn() bool {
 
 // startTmuxAgent starts command in a new tmux window in cwd and returns its
 // pane id. Nothing on screen changes. id names the window when known.
-func (m *model) startTmuxAgent(cwd, command string, provider managedAgentProvider, id string) (int, error) {
+func (m *model) startTmuxAgent(cwd, command string, provider agent.ID, id string) (int, error) {
 	c, err := localTmux()
 	if err != nil {
 		return 0, err
@@ -847,7 +844,7 @@ func (m *model) migrateToTmux() tea.Cmd {
 		s, found := m.sessionInPane(pane.PaneID)
 		// Only one that waits for you with nothing typed: closing and
 		// resuming it then changes nothing you see or lose.
-		if !found || s.Status != claudesession.StatusIdle || !promptEmpty(s, pane.PaneID) {
+		if !found || s.Status != claudesession.StatusIdle || !driverFor(s).promptEmpty(pane.PaneID) {
 			continue
 		}
 		if err := killWeztermPane(cwd, pane.PaneID); err != nil {
@@ -855,19 +852,13 @@ func (m *model) migrateToTmux() tea.Cmd {
 			continue
 		}
 		gone[pane.PaneID] = true
-		provider := managedAgentProviderClaude
-		if s.IsCodex() {
-			provider = managedAgentProviderCodex
-		}
-		paneID, err := m.startTmuxAgent(m.claudeSessionDir(s), movedSessionCommand(s), provider, s.ID)
+		paneID, err := m.startTmuxAgent(m.claudeSessionDir(s), driverFor(s).movedCommand(s), s.AgentID(), s.ID)
 		if err != nil {
 			slog.Error("Could not resume a session in tmux", "session", s.ID, "error", err)
 			m.flashClaude("Couldn't move " + s.DisplayTitle() + " into tmux: " + err.Error())
 			continue
 		}
-		if s.IsCodex() {
-			m.recordCodexPane(s.ID, paneID)
-		}
+		driverFor(s).attachPane(m, s.ID, paneID)
 		m.movedToPane(s.ID, pane.PaneID, paneID)
 		moved = append(moved, s.DisplayTitle())
 	}
@@ -895,13 +886,10 @@ func (m *model) migrateToTmux() tea.Cmd {
 	return nil
 }
 
-// movedSessionCommand resumes a session that moves into tmux as it ran: in
-// its permission mode, with its model and effort, and with Remote Control
-// when it had it. A Codex session resumes with its own settings.
+// movedSessionCommand resumes a Claude Code session that moves into tmux as
+// it ran: in its permission mode, with its model and effort, and with
+// Remote Control when it had it.
 func movedSessionCommand(s claudesession.Session) string {
-	if s.IsCodex() {
-		return resumeCommand(s)
-	}
 	args := append(claudeask.PermissionArgs(s.PermissionMode), claudeask.ChoiceArgs(s.Model, s.Effort)...)
 	if s.RemoteControl {
 		args = append(args, "--remote-control")
@@ -914,13 +902,9 @@ func movedSessionCommand(s claudesession.Session) string {
 	return strings.Join(parts, " ")
 }
 
-// promptEmpty reports a Claude Code session whose prompt shows and holds
-// nothing typed, nor stashed. A Codex session's prompt isn't read: it moves
-// once it has ended its turn.
-func promptEmpty(s claudesession.Session, paneID int) bool {
-	if s.IsCodex() {
-		return true
-	}
+// claudePromptEmpty reports a Claude Code session whose prompt shows and
+// holds nothing typed, nor stashed.
+func claudePromptEmpty(paneID int) bool {
 	box, err := readClaudePrompt(paneID)
 	return err == nil && box.Shown && strings.TrimSpace(box.Text) == "" && !box.Stashed
 }
@@ -983,7 +967,7 @@ func localStartingSessions(live []claudesession.Session) []claudesession.Session
 	for _, w := range windows {
 		prefix, id, _ := sessionhost.SessionOf(w.Name)
 		switch {
-		case prefix != sessionhost.ClaudePrefix, listed[id], strings.HasPrefix(id, "new-"),
+		case prefix != agent.Claude, listed[id], strings.HasPrefix(id, "new-"),
 			// It shows a listed session: /resume brought one into it.
 			ttys[w.TTY], names[sessionNameInTitle(w.Title)]:
 			continue

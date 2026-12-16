@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -17,7 +18,7 @@ func TestPruneDeadManagedPanesForgetsClosedPanes(t *testing.T) {
 	state := weztermPaneLayoutState{
 		ManagedPaneIDs:   []int{152},
 		ForegroundPaneID: 152,
-		Sessions:         []managedAgentSession{{PaneID: 152, Provider: managedAgentProviderClaude, VisibleSlot: 1}},
+		Sessions:         []managedAgentSession{{PaneID: 152, Provider: agent.Claude, VisibleSlot: 1}},
 	}
 
 	state = normalizeWeztermPaneLayoutState(pruneDeadManagedPanes(state, []weztermPane{{PaneID: 10}}))
@@ -38,7 +39,7 @@ func TestResumeAfterTheShownSessionExitedComesInBesideMarmota(t *testing.T) {
 		ManagedPaneIDs:   []int{152},
 		ForegroundPaneID: 152,
 		FixedMarmotaCols: 62,
-		Sessions:         []managedAgentSession{{PaneID: 152, Provider: managedAgentProviderClaude, VisibleSlot: 1}},
+		Sessions:         []managedAgentSession{{PaneID: 152, Provider: agent.Claude, VisibleSlot: 1}},
 	}))
 	wez := newFakeWezterm(t, marmotaTab())
 	m.claude.panes = wez.paneList()
@@ -57,7 +58,7 @@ func TestResumeWithAParkedSessionKeepsItReachable(t *testing.T) {
 	m := newClaudeTestModel(t)
 	require.NoError(t, saveWeztermPaneLayoutState(10, weztermPaneLayoutState{
 		FixedMarmotaCols: 62,
-		Sessions:         []managedAgentSession{{PaneID: 30, Provider: managedAgentProviderClaude}},
+		Sessions:         []managedAgentSession{{PaneID: 30, Provider: agent.Claude}},
 	}))
 	wez := newFakeWezterm(t, marmotaTab(), weztermPane{PaneID: 30, TabID: 30, WindowID: 30,
 		Workspace: managedAgentHiddenWorkspace, TTYName: "/dev/ttys030", Size: weztermPaneSize{Rows: 24, Cols: 80}})
@@ -120,13 +121,13 @@ func TestShowingASessionBesideAnotherMarmotaTakesItOver(t *testing.T) {
 	m := newClaudeTestModel(t)
 	require.NoError(t, saveWeztermPaneLayoutState(10, weztermPaneLayoutState{
 		FixedMarmotaCols: 100,
-		Sessions:         []managedAgentSession{{PaneID: 8, Provider: managedAgentProviderClaude, VisibleSlot: 1}},
+		Sessions:         []managedAgentSession{{PaneID: 8, Provider: agent.Claude, VisibleSlot: 1}},
 	}))
 	otherState := weztermPaneLayoutState{
 		FixedMarmotaCols: 100,
 		Sessions: []managedAgentSession{
-			{PaneID: 4, Provider: managedAgentProviderClaude, VisibleSlot: 1},
-			{PaneID: 6, Provider: managedAgentProviderClaude},
+			{PaneID: 4, Provider: agent.Claude, VisibleSlot: 1},
+			{PaneID: 6, Provider: agent.Claude},
 		},
 	}
 	require.NoError(t, saveWeztermPaneLayoutState(2, otherState))
@@ -168,12 +169,12 @@ func TestClaudeFromThePromptComesInBesideMarmota(t *testing.T) {
 	m := newClaudeTestModel(t)
 	wez := newFakeWezterm(t, marmotaTab())
 
-	_, err := m.launchClaudeInWezterm(false)
+	_, err := m.launchAgent(agent.Claude, false)
 	require.NoError(t, err)
 	first := wez.nextPane
 	require.Equal(t, 1, wez.tabOf(first), "the first one splits Marmota's tab: %v", wez.commands)
 
-	msg, err := m.launchClaudeInWezterm(false)
+	msg, err := m.launchAgent(agent.Claude, false)
 	require.NoError(t, err)
 	second := wez.nextPane
 	assert.Equal(t, "Claude Code launched in new pane", msg)
@@ -188,10 +189,10 @@ func TestClaudeFromThePromptComesInBesideMarmota(t *testing.T) {
 func TestStoppingTheShownSessionKeepsTheKeyboardInMarmota(t *testing.T) {
 	m := newClaudeTestModel(t)
 	wez := newFakeWezterm(t, marmotaTab())
-	_, err := m.launchClaudeInWezterm(false)
+	_, err := m.launchAgent(agent.Claude, false)
 	require.NoError(t, err)
 	parked := wez.nextPane
-	_, err = m.launchClaudeInWezterm(false)
+	_, err = m.launchAgent(agent.Claude, false)
 	require.NoError(t, err)
 	shown := wez.nextPane
 	wez.panes[shown].TTYName = "/dev/ttys777"

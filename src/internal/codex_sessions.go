@@ -16,6 +16,7 @@ import (
 
 	"github.com/junjieliang672/marmota/src/internal/common"
 	askui "github.com/junjieliang672/marmota/src/internal/ui/ask"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
@@ -182,7 +183,7 @@ func (m *model) withoutTemporaryCodex(sessions []claudesession.Session) []claude
 	var starting []string // the folders temporary sessions start in
 	for _, p := range m.claude.panes {
 		if ref, ok := tmuxPanes.ref(p.PaneID); ok {
-			if prefix, id, _ := sessionhost.SessionOf(ref.name); prefix == sessionhost.CodexPrefix &&
+			if prefix, id, _ := sessionhost.SessionOf(ref.name); prefix == agent.Codex &&
 				strings.HasPrefix(id, temporaryWindow) {
 				starting = append(starting, p.Cwd)
 			}
@@ -369,8 +370,7 @@ func (m *model) jumpToCodexSession(s claudesession.Session, focus bool) (string,
 	if s.Live {
 		verb = "Opened "
 	}
-	args := append([]string{"resume", s.ID}, codexsession.LaunchArgs()...)
-	message, err := m.launchVisibleAgent(m.claudeSessionDir(s), codexLaunch(args...), managedAgentProviderCodex,
+	message, err := m.launchVisibleAgent(m.claudeSessionDir(s), codexDriver{}.resumeCommand(s), agent.Codex,
 		verb+title, focus, s.ID)
 	if err == nil {
 		m.recordCodexPane(s.ID, m.lastLaunchedPaneID())
@@ -416,7 +416,7 @@ func (m *model) findCodexStart(st *askStart) (claudesession.Session, bool) {
 	}
 	var found []claudesession.Session
 	for _, s := range m.claude.snapshot.Live {
-		if s.IsCodex() && !taken[s.ID] && sameDir(s.Cwd, st.folder) &&
+		if s.AgentID() == agent.Codex && !taken[s.ID] && sameDir(s.Cwd, st.folder) &&
 			!s.StartedAt.Before(st.began.Add(-codexStartLookBack)) {
 			found = append(found, s)
 		}
@@ -432,7 +432,7 @@ func (m *model) findCodexStart(st *askStart) (claudesession.Session, bool) {
 // session: another one there would be told apart from it only by luck.
 func (m *model) codexStartWaiting(folder string) bool {
 	for _, st := range m.ask.starts {
-		if st.codex && !st.resumed && sameDir(st.folder, folder) {
+		if st.agent.Is(agent.Codex) && !st.resumed && sameDir(st.folder, folder) {
 			return true
 		}
 	}
@@ -455,20 +455,6 @@ func nearestAgentsNotes(dir string) string {
 			return ""
 		}
 	}
-}
-
-// askStartsCodex reports that a new session the Ask box starts is a Codex
-// one (tab chooses).
-func (m *model) askStartsCodex() bool {
-	return m.sessions.composer.StartsCodex()
-}
-
-// codexAskContext is the request's context for Codex: its notes are
-// AGENTS.md.
-func (m *model) codexAskContext() claudeask.Context {
-	c := m.askContext()
-	c.Notes = nearestAgentsNotes(m.getFocusedFilePanel().location)
-	return c
 }
 
 // codexSending says what sending to a Codex session does. It goes through
@@ -499,11 +485,11 @@ func (m *model) changeSessionChoice(model bool) {
 	switch {
 	case !ok || m.sessions.list.NewSelected():
 		return
-	case !s.IsCodex():
-		m.sessions.composer.SetNotice("Claude Code would save a new model or effort as your default for new "+
-			"sessions too: change it in the session with /model", false)
-		return
-	case !m.askSending().Change: // ended, or asking you something
+	case !m.askSending().Change: // ended, asking you something, or an agent that can't
+		if s.Live && s.Status != claudesession.StatusWaiting {
+			m.sessions.composer.SetNotice(s.AgentID().Name()+" would save a new model or effort as your default "+
+				"for new sessions too: change it in the session with /model", false)
+		}
 		return
 	}
 	ch := m.ask.change
@@ -512,11 +498,11 @@ func (m *model) changeSessionChoice(model bool) {
 	}
 	c := &m.sessions.composer
 	if model {
-		ch.model = askui.NextChoice(c.CodexModelChoices(), ch.model)
+		ch.model = askui.NextChoice(c.ModelChoices(s.AgentID()), ch.model)
 	} else {
-		ch.effort = askui.NextChoice(c.CodexEffortChoices(firstNonEmpty(ch.model, s.Model)), ch.effort)
+		ch.effort = askui.NextChoice(c.EffortChoices(s.AgentID(), firstNonEmpty(ch.model, s.Model)), ch.effort)
 	}
-	if !slices.Contains(c.CodexEffortChoices(firstNonEmpty(ch.model, s.Model)), ch.effort) {
+	if !slices.Contains(c.EffortChoices(s.AgentID(), firstNonEmpty(ch.model, s.Model)), ch.effort) {
 		ch.effort = "" // the model doesn't take it
 	}
 	m.ask.change = ch
@@ -525,7 +511,7 @@ func (m *model) changeSessionChoice(model bool) {
 // sendToCodexSession sends the question to a running Codex session.
 func (m *model) sendToCodexSession(s claudesession.Session, question string) tea.Cmd {
 	home, _ := os.UserHomeDir()
-	prompt := claudeask.Prompt(question, m.codexAskContext(), home)
+	prompt := claudeask.Prompt(question, m.agentAskContext(agent.Codex), home)
 	title := s.DisplayTitle()
 	m.flashClaude("Sending to " + title + "…")
 	c := &m.sessions.composer
@@ -537,45 +523,11 @@ func (m *model) sendToCodexSession(s claudesession.Session, question string) tea
 	return sendToCodex(s.ID, title, []string{prompt}, c.Value(), c.Mentions(), opts)
 }
 
-// startCodexSession starts a Codex session in a hidden pane, in the
-// permission mode, model and effort the box shows. id names it until it is
-// found (see findCodexStart). The question waits until then: it goes
-// through Codex's server with the effort, and with Codex reviewing the
-// approval requests in auto, which as flags would keep the session off
-// that server (see codexsession.PermissionArgs).
-func (m *model) startCodexSession(folder, id, question string) (tea.Cmd, error) {
-	if m.codexStartWaiting(folder) {
-		return nil, errors.New("a Codex session is still starting in " + folderName(folder) +
-			": send again once it is listed")
-	}
-	home, _ := os.UserHomeDir()
-	c := &m.sessions.composer
-	model, _ := c.Choices()
-	st := &askStart{id: id, folder: folder, codex: true, title: oneLine(c.Value()), turn: codexsession.TurnOptions{
-		Effort: c.CodexStartEffort(), Reviewer: codexsession.PermissionReviewer(c.PermissionMode()),
-	}}
-	st.queued = []askQueued{{
-		prompt: claudeask.Prompt(question, m.codexAskContext(), home), draft: c.Value(), mentions: c.Mentions(),
-	}}
-	args := append(codexsession.PermissionArgs(c.PermissionMode()), codexsession.ModelArgs(model)...)
-	st.began = time.Now()
-	paneID, err := m.launchParkedAgent(folder, codexLaunch(args...), managedAgentProviderCodex, "")
-	if err != nil {
-		return nil, err
-	}
-	st.paneID = paneID
-	if m.ask.starts == nil {
-		m.ask.starts = make(map[string]*askStart)
-	}
-	m.ask.starts[id] = st
-	m.flashClaude("Started a background session in " + folderName(folder))
-	return m.watchAskStart(id), nil
-}
-
-// codexStartFound settles a Codex start on the session it became: the
-// session takes its place wherever the start's name was, its pane is
-// noted, and what you sent it meanwhile is sent.
-func (m *model) codexStartFound(st *askStart, s claudesession.Session) tea.Cmd {
+// startNamed settles a start on the session it became, for an agent that
+// names its sessions itself: the session takes its place wherever the
+// start's name was, its pane is noted, and what you sent it meanwhile is
+// sent.
+func (m *model) startNamed(st *askStart, s claudesession.Session) tea.Cmd {
 	old := st.id
 	delete(m.ask.starts, old)
 	st.id = s.ID
@@ -591,7 +543,7 @@ func (m *model) codexStartFound(st *askStart, s claudesession.Session) tea.Cmd {
 		}
 	}
 	m.saveAskHistory()
-	m.attachCodexPane(s.ID, st.paneID)
+	driverOf(st.agent).attachPane(m, s.ID, st.paneID)
 	onRow := !m.sessions.list.NewSelected() && m.sessions.list.SelectedID() == old
 	m.refreshSessionsList()
 	if onRow { // its row becomes the session's
@@ -600,20 +552,18 @@ func (m *model) codexStartFound(st *askStart, s claudesession.Session) tea.Cmd {
 	return m.sendQueued(s.DisplayTitle(), st)
 }
 
-// settleCodexStarts settles the Codex starts whose sessions a refresh found,
-// before the list is laid out: the row of each becomes its session's. It
-// returns what the Ask box writes to, renamed if it was one of them.
-func (m *model) settleCodexStarts(askBarTarget string) (string, tea.Cmd) {
+// settleNamedStarts settles the starts whose agents named their sessions
+// and a refresh found them, before the list is laid out: the row of each
+// becomes its session's. It returns what the Ask box writes to, renamed if
+// it was one of them.
+func (m *model) settleNamedStarts(askBarTarget string) (string, tea.Cmd) {
 	var cmds []tea.Cmd
 	for _, st := range m.ask.starts {
-		if !st.codex {
-			continue
-		}
-		if s, ok := m.findCodexStart(st); ok {
+		if s, ok := driverOf(st.agent).findStart(m, st); ok && s.ID != st.id {
 			if askBarTarget == st.id {
 				askBarTarget = s.ID
 			}
-			cmds = append(cmds, m.codexStartFound(st, s))
+			cmds = append(cmds, m.startNamed(st, s))
 		}
 	}
 	return askBarTarget, tea.Batch(cmds...)
@@ -636,10 +586,7 @@ func (m *model) attachCodexPane(id string, paneID int) {
 }
 
 // sessionConversation is the last limit turns of a session's conversation,
-// from Claude Code's transcript or Codex's rollout.
+// as its agent writes it down.
 func sessionConversation(s claudesession.Session, limit int) ([]claudesession.Turn, error) {
-	if s.IsCodex() {
-		return codexsession.Conversation(s.TranscriptPath, limit)
-	}
-	return claudesession.Conversation(s.TranscriptPath, limit)
+	return driverFor(s).conversation(s, limit)
 }

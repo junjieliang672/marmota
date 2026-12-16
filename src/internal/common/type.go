@@ -1,5 +1,7 @@
 package common
 
+import "github.com/junjieliang672/marmota/src/pkg/agent"
+
 // Placeholder inteface for now, might later move 'model' type to commons and have
 // and add an execute(model) function to this
 type ModelAction interface {
@@ -39,25 +41,17 @@ func (o OpenPanelAction) String() string {
 	return "OpenPanelAction at " + o.Location
 }
 
-// ClaudeAction opens Claude Code in a new WezTerm pane via the managed WezTerm
-// layout, with --dangerously-skip-permissions. RemoteControl additionally
-// passes --remote-control so the session is reachable from the Claude app.
-type ClaudeAction struct {
+// AgentAction opens an agent beside Marmota, skipping permissions: the
+// command prompt's command for it. RemoteControl, for Claude Code, also
+// passes --remote-control, so the session is reachable from the Claude app.
+type AgentAction struct {
+	Agent         agent.ID
 	RemoteControl bool
 }
 
-func (c ClaudeAction) String() string {
-	if c.RemoteControl {
-		return "ClaudeAction (smart-layout, skip-permissions, remote-control)"
+func (a AgentAction) String() string {
+	if a.RemoteControl {
+		return "AgentAction " + string(a.Agent) + " (beside Marmota, skip-permissions, remote-control)"
 	}
-	return "ClaudeAction (smart-layout, skip-permissions)"
-}
-
-// CodexAction opens OpenAI Codex CLI in a new WezTerm pane via the managed
-// WezTerm layout, with full-access sandboxing and on-request approvals.
-// No configuration — behaviour is constant.
-type CodexAction struct{}
-
-func (c CodexAction) String() string {
-	return "CodexAction (smart-layout, danger-full-access, on-request)"
+	return "AgentAction " + string(a.Agent) + " (beside Marmota, skip-permissions)"
 }

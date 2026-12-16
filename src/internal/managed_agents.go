@@ -171,7 +171,7 @@ func sessionsFromLegacyPaneIDs(paneIDs []int) []managedAgentSession {
 		}
 		sessions = append(sessions, managedAgentSession{
 			PaneID:      paneID,
-			Provider:    managedAgentProviderUnknown,
+			Provider:    "",
 			VisibleSlot: visibleSlot,
 		})
 	}

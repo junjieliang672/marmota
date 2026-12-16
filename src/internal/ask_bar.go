@@ -20,6 +20,7 @@ import (
 	askui "github.com/junjieliang672/marmota/src/internal/ui/ask"
 	"github.com/junjieliang672/marmota/src/internal/ui/sidebar"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
@@ -28,8 +29,8 @@ import (
 // The Ask bar sends what you write to the session the list selects, typed
 // into its pane; after n, or when the folder has none, to a new session it
 // starts in the background. The session beside Marmota, and the
-// keyboard, stay where they are. Sessions it starts run in the permission
-// mode the bar shows (bypass unless you change it). The session it sends to
+// keyboard, stay where they are. Sessions it starts skip permissions: none
+// stops to ask before a tool. The session it sends to
 // becomes the folder's: where alt+k writes next time. What you send a new
 // session before its first reply waits, and is typed into it then.
 
@@ -92,12 +93,12 @@ type askStart struct {
 	listed bool
 	// queued is what you sent it before its first reply, oldest first.
 	queued []askQueued
-	// began is when it was started. codex is set for a Codex session, whose
-	// id isn't known until it is found: the first in its folder since began
-	// (see findCodexStart). turn is what its first prompts sent through
-	// Codex's server set.
+	// began is when it was started; agent is the agent it runs in. One that
+	// names its sessions itself, as Codex does, is found once it has: the
+	// first in its folder since began (see the driver's startFound). turn
+	// is what its first prompts sent through Codex's server set.
 	began time.Time
-	codex bool
+	agent agent.ID
 	turn  codexsession.TurnOptions
 	// resumed is set for an ended session resumed: its id is known from
 	// the start, a Codex one's too.
@@ -158,39 +159,23 @@ func (m *model) askSending() askui.Sending {
 		}
 		return askui.Sending{Text: "sent once the new session has replied", Fixed: true}
 	}
-	mode := "⏵⏵ " + claudeask.PermissionModeLabel(m.sessions.composer.PermissionMode())
 	s, ok := m.selectedSession()
 	if !ok || m.sessions.list.NewSelected() {
-		sending := askui.Sending{Text: "starts in the background, " + mode, New: true, Usual: true,
-			DefaultModel: m.ask.defaultModel, DefaultEffort: m.ask.defaultEffort}
+		defaultModel, defaultEffort := m.sessions.composer.Defaults()
+		sending := askui.Sending{Text: "starts in the background, " + bypassLabel, New: true, Usual: true,
+			DefaultModel: defaultModel, DefaultEffort: defaultEffort}
 		if r, ok := m.resumeTargetFor(); ok {
-			sending.Text = "resumes " + r.title + " in the background, " + mode + " (enter alone: beside Marmota)"
+			sending.Text = "resumes " + r.title + " in the background, " + bypassLabel + " (enter alone: beside Marmota)"
 			sending.Resume, sending.Usual = r.title, false
-		}
-		if m.askStartsCodex() {
-			sending.DefaultModel, sending.DefaultEffort = m.ask.codexModel, m.sessions.composer.CodexStartEffort()
-			if sending.DefaultModel == "" {
-				sending.DefaultModel = "codex default"
-			}
 		}
 		return sending
 	}
-	if s.IsCodex() {
-		return m.codexSending(s)
-	}
-	if s.App != nil {
-		return askui.Sending{Text: "on another computer: enter opens it in the Claude app", Fixed: true}
-	}
-	if _, inPane := m.weztermPaneForSession(s); !s.Live || !inPane {
-		return askui.Sending{Text: "can't reach it: it is no longer in a WezTerm pane", Fixed: true}
-	}
-	if s.Status == claudesession.StatusWaiting {
-		return askui.Sending{Text: "it asks you something: " + firstKey(common.Hotkeys.OpenAskBar) +
-			" in the list answers it", Fixed: true}
-	}
-	return askui.Sending{Text: "typed into its pane (" + m.sessionPlace(s) + ")", Fixed: true, Usual: true,
-		Model: s.Model, Effort: s.Effort}
+	return driverFor(s).sending(m, s)
 }
+
+// bypassLabel says what every session the Ask box starts or resumes skips:
+// it never stops to ask before a tool.
+const bypassLabel = "⏵⏵ bypass" //nolint:gosec // a label on the screen, not a credential
 
 // sendAsk sends the question. When it can't be sent, it stays in the bar
 // with the reason.
@@ -228,10 +213,7 @@ func (m *model) sendAsk() tea.Cmd {
 			c.ResetChoices()
 		}
 	default:
-		target = newAskSessionID()
-		if m.askStartsCodex() {
-			target = newCodexStartID()
-		}
+		target = driverOf(m.askAgent()).newStartID()
 		if cmd, err = m.startSession(here, target, m.questionFor(question, here)); err == nil {
 			m.sessions.pendingSelect = target
 			c.ResetChoices() // the next new session starts from the defaults again
@@ -262,10 +244,8 @@ func (m *model) sendAskTo(s claudesession.Session, question string) (tea.Cmd, er
 	case s.Status == claudesession.StatusWaiting:
 		return nil, errors.New(s.DisplayTitle() + " asks you something: " + firstKey(common.Hotkeys.OpenAskBar) +
 			" in the list answers it")
-	case s.IsCodex():
-		return m.sendToCodexSession(s, question), nil
 	}
-	return m.typeIntoSession(s, question)
+	return driverFor(s).send(m, s, question)
 }
 
 // questionFor writes the question's file mentions for a session working in
@@ -331,35 +311,14 @@ func (m *model) applyAskDelegated(msg askDelegatedMsg) {
 }
 
 // startSession starts a session with the question in the background, in the
-// permission mode the bar shows (bypass unless you change it), and watches
-// it until it is listed. id is the new session's id.
+// agent, model and effort the bar shows, skipping permissions, and watches
+// it until it is listed. id is the new session's id, or what the start is
+// known by until its agent names it.
 func (m *model) startSession(folder, id, question string) (tea.Cmd, error) {
 	if _, err := currentWeztermPaneID(); err != nil {
 		return nil, errors.New("starting a session needs Marmota running in WezTerm")
 	}
-	if m.askStartsCodex() {
-		return m.startCodexSession(folder, id, question)
-	}
-	home, _ := os.UserHomeDir()
-	prompt := claudeask.Prompt(question, m.askContext(), home)
-	c := &m.sessions.composer
-	model, effort := c.Choices()
-	parts := []string{"claude", "--session-id", shellQuote(id)}
-	for _, arg := range append(claudeask.PermissionArgs(c.PermissionMode()), claudeask.ChoiceArgs(model, effort)...) {
-		parts = append(parts, shellQuote(arg))
-	}
-	command := strings.Join(append(parts, "--", shellQuote(prompt)), " ")
-	paneID, err := m.launchParkedAgent(folder, command, managedAgentProviderClaude, id)
-	if err != nil {
-		return nil, err
-	}
-	if m.ask.starts == nil {
-		m.ask.starts = make(map[string]*askStart)
-	}
-	m.ask.starts[id] = &askStart{id: id, paneID: paneID, folder: folder, title: oneLine(c.Value()),
-		began: time.Now()}
-	m.flashClaude("Started a background session in " + folderName(folder))
-	return m.watchAskStart(id), nil
+	return driverOf(m.askAgent()).startSession(m, folder, id, question)
 }
 
 // awaitedAskStart is the session the bar started that it writes to, while
@@ -381,12 +340,8 @@ func (m *model) awaitedAskStart() *askStart {
 func (m *model) queueForStart(st *askStart, question string) {
 	home, _ := os.UserHomeDir()
 	c := &m.sessions.composer
-	ctx := m.askContext()
-	if st.codex {
-		ctx = m.codexAskContext()
-	}
 	st.queued = append(st.queued, askQueued{
-		prompt:   claudeask.Prompt(question, ctx, home),
+		prompt:   claudeask.Prompt(question, m.agentAskContext(st.agent), home),
 		draft:    c.Value(),
 		mentions: c.Mentions(),
 	})
@@ -417,11 +372,10 @@ func (m *model) applyAskStartTick(msg askStartTickMsg) tea.Cmd {
 	if st == nil {
 		return nil
 	}
-	if st.codex && !st.resumed {
-		if s, ok := m.findCodexStart(st); ok {
-			return m.codexStartFound(st, s)
-		}
-	} else if s, ok := m.claude.snapshot.Find(st.id); ok && s.Live {
+	if s, ok := driverOf(st.agent).findStart(m, st); ok && s.ID != st.id {
+		return m.startNamed(st, s)
+	}
+	if s, ok := m.claude.snapshot.Find(st.id); ok && s.Live {
 		st.listed = true
 		switch {
 		case len(st.queued) == 0:
@@ -496,25 +450,8 @@ func (m *model) sendQueued(title string, started *askStart) tea.Cmd {
 	if len(started.queued) == 0 {
 		return nil
 	}
-	queued, paneID := started.queued, started.paneID
 	m.flashClaude("Sending to " + title + "…")
-	if started.codex {
-		prompts := make([]string, len(queued))
-		for i, q := range queued {
-			prompts[i] = q.prompt
-		}
-		draft, mentions := joinQueued(queued)
-		return sendToCodex(started.id, title, prompts, draft, mentions, started.turn)
-	}
-	return func() tea.Msg {
-		for i, q := range queued {
-			if _, err := sendToClaudePrompt(paneID, q.prompt); err != nil {
-				draft, mentions := joinQueued(queued[i:])
-				return askDelegatedMsg{title: title, draft: draft, mentions: mentions, err: err}
-			}
-		}
-		return askDelegatedMsg{title: title}
-	}
+	return driverOf(started.agent).sendQueued(m, title, started)
 }
 
 // giveBackQueued puts requests that weren't sent back in the bar, when it is
@@ -607,10 +544,11 @@ func nearestClaudeNotes(dir string) string {
 // askHistoryFile is what is kept between runs of Marmota: what was sent,
 // the question being written, and the bar's choices.
 // The model, effort and agent a new session gets aren't kept: each starts
-// from the defaults (Claude Code, its default model, medium effort).
+// from the defaults (the first agent, its default model, its effort). A
+// file an older Marmota wrote may hold a permission mode, which is let go:
+// every session the box starts skips permissions.
 type askHistoryFile struct {
 	Prompts        []string          `json:"prompts"`
-	PermissionMode string            `json:"permissionMode,omitempty"`
 	Draft          string            `json:"draft,omitempty"`
 	Mentions       map[string]string `json:"mentions,omitempty"`
 	FolderSessions map[string]string `json:"folderSessions,omitempty"`
@@ -635,7 +573,6 @@ func (m *model) loadAskHistory() {
 	}
 	c := &m.sessions.composer
 	c.SetHistory(h.Prompts)
-	c.SetPermissionMode(h.PermissionMode)
 	if c.Value() == "" {
 		c.SetValue(h.Draft)
 		c.SetMentions(h.Mentions)
@@ -651,8 +588,8 @@ func (m *model) saveAskHistory() {
 	}
 	c := &m.sessions.composer
 	data, err := json.Marshal(askHistoryFile{
-		Prompts: c.History(), PermissionMode: c.PermissionMode(),
-		Draft: c.Value(), Mentions: c.Mentions(), FolderSessions: m.ask.folderSessions,
+		Prompts: c.History(),
+		Draft:   c.Value(), Mentions: c.Mentions(), FolderSessions: m.ask.folderSessions,
 	})
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(variable.AskHistoryFile), utils.ConfigDirPerm)

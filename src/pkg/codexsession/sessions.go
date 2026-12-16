@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -219,7 +220,7 @@ func inFolders(cwd string, folders []string) bool {
 func toSession(t thread, tracker *Tracker) claudesession.Session {
 	s := claudesession.Session{
 		ID:        t.ID,
-		Agent:     claudesession.AgentCodex,
+		Agent:     agent.Codex,
 		Cwd:       t.Cwd,
 		Live:      t.Status.Type != "notLoaded" && t.Status.Type != "",
 		Status:    status(t.Status),

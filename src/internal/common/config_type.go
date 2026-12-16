@@ -240,15 +240,13 @@ type HotkeysType struct {
 	SessionFork    []string `toml:"session_fork"`
 	SessionStop    []string `toml:"session_stop"`
 
-	// Whether a session the Ask bar starts runs in Claude Code or Codex.
+	// Which agent a session the Ask bar starts runs in: the next one.
 	AskChooseAgent  []string `toml:"ask_choose_agent"  comment:"=================================================================================================\nAsk bar hotkeys (only while the Ask bar has the keyboard; it takes typing, so use keys that don't type text)"`
 	AskChooseModel  []string `toml:"ask_choose_model"`
 	AskChooseEffort []string `toml:"ask_choose_effort"`
-	// The mode a session the Ask bar starts or resumes runs in.
-	AskChoosePermissionMode []string `toml:"ask_choose_permission_mode"`
-	AskClear                []string `toml:"ask_clear"`
-	AskPrevious             []string `toml:"ask_previous"`
-	AskNext                 []string `toml:"ask_next"`
+	AskClear        []string `toml:"ask_clear"`
+	AskPrevious     []string `toml:"ask_previous"`
+	AskNext         []string `toml:"ask_next"`
 	// Resume a session that has ended, picked from a list, in place of
 	// starting one.
 	AskResume []string `toml:"ask_resume"`

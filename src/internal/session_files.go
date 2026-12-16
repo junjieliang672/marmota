@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/junjieliang672/marmota/src/internal/common"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 )
@@ -86,11 +87,7 @@ func (m *model) toggleSessionFiles() tea.Cmd {
 	}
 	elems := touchedElements(s)
 	if len(elems) == 0 {
-		if s.IsCodex() {
-			m.flashClaude(s.DisplayTitle() + " hasn't changed files with Codex's patch tool")
-		} else {
-			m.flashClaude(s.DisplayTitle() + " hasn't changed files with Claude Code's Edit or Write tools")
-		}
+		m.flashClaude(s.DisplayTitle() + " hasn't changed files with " + driverFor(s).editTools())
 		return nil
 	}
 	m.dock.pinned = false // the preview shows the diffs
@@ -106,7 +103,7 @@ func (m *model) toggleSessionFiles() tea.Cmd {
 		searchTerm:  s.DisplayTitle(),
 		cachedElems: elems,
 		session: touchedSessionRef{id: s.ID, cwd: s.Cwd, transcript: s.TranscriptPath, title: s.DisplayTitle(),
-			codex: s.IsCodex()},
+			agent: s.AgentID()},
 	})
 	panel.cursor, panel.render = 0, 0
 	m.diff = diffView{}
@@ -150,9 +147,8 @@ func touchedElements(s claudesession.Session) []element {
 // touchedSessionRef is what a layer of a session's files keeps of it.
 type touchedSessionRef struct {
 	id, cwd, transcript, title string
-	// codex is set for a Codex session, whose rollout records each change's
-	// diff instead of keeping backups.
-	codex bool
+	// agent is the session's, whose driver diffs a file it changed.
+	agent agent.ID
 }
 
 // diffView is the preview of a changed file: a header, then the diff, from
@@ -308,14 +304,17 @@ func cachedCodexChanges(rollout string) map[string][]claudesession.Hunk {
 }
 
 // buildDiffView diffs path against its state before the session first
-// changed it, width wide.
+// changed it, width wide, as the session's agent records its changes.
 func buildDiffView(configDir string, ref touchedSessionRef, path string, width int) diffView {
+	return driverOf(ref.agent).diffView(configDir, ref, path, width)
+}
+
+// claudeCodeDiffView diffs a file a Claude Code session changed against
+// the backup Claude Code kept of it.
+func claudeCodeDiffView(configDir string, ref touchedSessionRef, path string, width int) diffView {
 	v := diffView{path: path}
 	st := diffStyles()
 	before, label := "", ""
-	if ref.codex {
-		return codexDiffView(path, cachedCodexChanges(ref.transcript)[path], width)
-	}
 	changes := cachedChanges(ref.transcript, ref.cwd)
 	hash, known := changes.hashes[path]
 	if !known {

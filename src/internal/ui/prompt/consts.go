@@ -1,15 +1,18 @@
 package prompt
 
-import "time"
+import (
+	"time"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
+)
 
 // These could as well be property of prompt Model vs being global consts
 // But its fine
 const (
 	promptHeadlineText = "Marmota Prompt"
 
-	// Agent mode only starts agent sessions: Claude Code or Codex.
-	ClaudeCommand = "claude"
-	CodexCommand  = "codex"
+	// Agent mode only starts agent sessions, one command an agent (package
+	// agent: its first word, "claude").
 	// ClaudeRemoteControlArg is the `claude rc` sub-argument.
 	ClaudeRemoteControlArg = "rc"
 
@@ -58,18 +61,15 @@ func shellPrompt(shellMode bool) string {
 }
 
 func defaultCommandSlice() []promptCommand {
-	return []promptCommand{
-		{
-			command: ClaudeCommand,
-			usage:   ClaudeCommand,
-			description: "Open Claude Code in a smart WezTerm layout (--dangerously-skip-permissions)\n" +
-				"  claude:   Smart split, single session in current directory\n" +
-				"  claude rc: Same, with Remote Control enabled (--remote-control)",
-		},
-		{
-			command:     CodexCommand,
-			usage:       CodexCommand,
-			description: "Open OpenAI Codex CLI in a smart WezTerm layout (on-request approvals)",
-		},
+	var out []promptCommand
+	for _, id := range agent.IDs() {
+		c := promptCommand{command: id.Command(), usage: id.Command(),
+			description: "Open " + id.Name() + " beside Marmota, skipping permissions"}
+		if id == agent.Claude {
+			c.description += "\n  claude:    one session in the current directory\n" +
+				"  claude rc: the same, with Remote Control (--remote-control)"
+		}
+		out = append(out, c)
 	}
+	return out
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	variable "github.com/junjieliang672/marmota/src/config"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 type fakeExecResult struct {
@@ -37,7 +38,7 @@ func TestLaunchManagedSessionInWeztermForPane_FirstSplitStoresFixedMarmotaWidth(
 
 	msg, err := m.launchManagedSessionInWeztermForPaneAt(10, m.getFocusedFilePanel().location,
 		"claude --dangerously-skip-permissions",
-		managedAgentProviderClaude,
+		agent.Claude,
 		"Claude Code launched in new pane",
 	)
 
@@ -66,7 +67,7 @@ func TestLaunchClaudeInWezterm_RemoteControlAddsFlag(t *testing.T) {
 		fakeExecResult{retCode: 0, output: ""},
 	)
 
-	msg, err := m.launchClaudeInWezterm(true)
+	msg, err := m.launchAgent(agent.Claude, true)
 
 	require.NoError(t, err)
 	assert.Equal(t, "Claude Code (Remote Control) launched in new pane", msg)
@@ -77,7 +78,7 @@ func TestLaunchClaudeInWezterm_RemoteControlAddsFlag(t *testing.T) {
 	state, err := loadWeztermPaneLayoutState(10)
 	require.NoError(t, err)
 	require.Len(t, state.Sessions, 1)
-	assert.Equal(t, managedAgentProviderClaude, state.Sessions[0].Provider)
+	assert.Equal(t, agent.Claude, state.Sessions[0].Provider)
 }
 
 func TestLaunchManagedSessionInWeztermForPane_FirstSplitEnforcesMinimumMarmotaWidth(t *testing.T) {
@@ -92,7 +93,7 @@ func TestLaunchManagedSessionInWeztermForPane_FirstSplitEnforcesMinimumMarmotaWi
 
 	msg, err := m.launchManagedSessionInWeztermForPaneAt(10, m.getFocusedFilePanel().location,
 		"claude --dangerously-skip-permissions",
-		managedAgentProviderClaude,
+		agent.Claude,
 		"Claude Code launched in new pane",
 	)
 
@@ -126,7 +127,7 @@ func TestLaunchManagedSessionInWeztermForPane_SecondSessionStaysBackgroundWhenFo
 
 	msg, err := m.launchManagedSessionInWeztermForPaneAt(10, m.getFocusedFilePanel().location,
 		"codex --sandbox danger-full-access --ask-for-approval on-request",
-		managedAgentProviderCodex,
+		agent.Codex,
 		"Codex CLI launched in new pane",
 	)
 
@@ -153,8 +154,8 @@ func TestLaunchManagedSessionInWeztermForPane_ThirdSessionIsQueuedInHiddenTab(t 
 		ManagedPaneIDs:   []int{20},
 		FixedMarmotaCols: 74,
 		Sessions: []managedAgentSession{
-			{PaneID: 20, Provider: managedAgentProviderClaude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
-			{PaneID: 30, Provider: managedAgentProviderCodex, Cwd: "/tmp/tests", VisibleSlot: managedAgentHiddenSlot},
+			{PaneID: 20, Provider: agent.Claude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
+			{PaneID: 30, Provider: agent.Codex, Cwd: "/tmp/tests", VisibleSlot: managedAgentHiddenSlot},
 		},
 	}))
 	m := defaultTestModel(testDir)
@@ -191,7 +192,7 @@ func TestLaunchManagedSessionInWeztermForPane_ThirdSessionIsQueuedInHiddenTab(t 
 
 	msg, err := m.launchManagedSessionInWeztermForPaneAt(10, m.getFocusedFilePanel().location,
 		"claude --dangerously-skip-permissions",
-		managedAgentProviderClaude,
+		agent.Claude,
 		"Claude Code launched in new pane",
 	)
 
@@ -207,7 +208,7 @@ func TestLaunchManagedSessionInWeztermForPane_ThirdSessionIsQueuedInHiddenTab(t 
 	require.Len(t, state.Sessions, 3)
 	assert.Equal(t, 40, state.Sessions[2].PaneID)
 	assert.Equal(t, managedAgentHiddenSlot, state.Sessions[2].VisibleSlot)
-	assert.Equal(t, managedAgentProviderClaude, state.Sessions[2].Provider)
+	assert.Equal(t, agent.Claude, state.Sessions[2].Provider)
 }
 
 func TestLaunchManagedSessionInWeztermForPane_RejectsUnmanagedPanesInTab(t *testing.T) {
@@ -228,7 +229,7 @@ func TestLaunchManagedSessionInWeztermForPane_RejectsUnmanagedPanesInTab(t *test
 
 	_, err := m.launchManagedSessionInWeztermForPaneAt(10, m.getFocusedFilePanel().location,
 		"claude --dangerously-skip-permissions",
-		managedAgentProviderClaude,
+		agent.Claude,
 		"Claude Code launched in new pane",
 	)
 
@@ -242,8 +243,8 @@ func TestReconcileManagedAgentSessionsWithWezterm_RefreshesRunningTaskState(t *t
 		ManagedPaneIDs:   []int{20, 30},
 		FixedMarmotaCols: 75,
 		Sessions: []managedAgentSession{
-			{PaneID: 20, Provider: managedAgentProviderClaude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
-			{PaneID: 30, Provider: managedAgentProviderCodex, Cwd: "/tmp/tests", VisibleSlot: managedAgentSlotTwo},
+			{PaneID: 20, Provider: agent.Claude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
+			{PaneID: 30, Provider: agent.Codex, Cwd: "/tmp/tests", VisibleSlot: managedAgentSlotTwo},
 		},
 	}
 
@@ -299,13 +300,13 @@ func TestNormalizeWeztermPaneLayoutState_PreservesProviderCwdAndSingleForeground
 		Sessions: []managedAgentSession{
 			{
 				PaneID:      20,
-				Provider:    managedAgentProviderClaude,
+				Provider:    agent.Claude,
 				Cwd:         "/Users/me/Developer/api",
 				VisibleSlot: managedAgentSlotOne,
 			},
 			{
 				PaneID:      30,
-				Provider:    managedAgentProviderCodex,
+				Provider:    agent.Codex,
 				Cwd:         "/Users/me/Developer/tests",
 				VisibleSlot: managedAgentSlotTwo,
 			},
@@ -316,9 +317,9 @@ func TestNormalizeWeztermPaneLayoutState_PreservesProviderCwdAndSingleForeground
 
 	require.Len(t, normalized.Sessions, 2)
 	assert.Equal(t, []int{20}, normalized.ManagedPaneIDs)
-	assert.Equal(t, managedAgentProviderClaude, normalized.Sessions[0].Provider)
+	assert.Equal(t, agent.Claude, normalized.Sessions[0].Provider)
 	assert.Equal(t, "/Users/me/Developer/api", normalized.Sessions[0].Cwd)
-	assert.Equal(t, managedAgentProviderCodex, normalized.Sessions[1].Provider)
+	assert.Equal(t, agent.Codex, normalized.Sessions[1].Provider)
 	assert.Equal(t, "/Users/me/Developer/tests", normalized.Sessions[1].Cwd)
 	assert.Equal(t, managedAgentSlotOne, normalized.Sessions[0].VisibleSlot)
 	assert.Equal(t, managedAgentHiddenSlot, normalized.Sessions[1].VisibleSlot)
@@ -330,7 +331,7 @@ func TestSpec007LaunchManagedSessionKeepsNewSessionInBackgroundWhenForegroundExi
 		ManagedPaneIDs:   []int{20},
 		FixedMarmotaCols: 74,
 		Sessions: []managedAgentSession{
-			{PaneID: 20, Provider: managedAgentProviderClaude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
+			{PaneID: 20, Provider: agent.Claude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
 		},
 	}))
 
@@ -345,7 +346,7 @@ func TestSpec007LaunchManagedSessionKeepsNewSessionInBackgroundWhenForegroundExi
 
 	_, err := m.launchManagedSessionInWeztermForPaneAt(10, m.getFocusedFilePanel().location,
 		"codex --sandbox danger-full-access --ask-for-approval on-request",
-		managedAgentProviderCodex,
+		agent.Codex,
 		"Codex CLI launched in new pane",
 	)
 	require.NoError(t, err)
@@ -364,9 +365,9 @@ func TestSpec007NormalizeWeztermPaneLayoutState_CollapsesLegacyVisibleSessionsTo
 		ManagedPaneIDs:   []int{20, 30},
 		FixedMarmotaCols: 75,
 		Sessions: []managedAgentSession{
-			{PaneID: 20, Provider: managedAgentProviderClaude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
-			{PaneID: 30, Provider: managedAgentProviderCodex, Cwd: "/tmp/tests", VisibleSlot: managedAgentSlotTwo},
-			{PaneID: 40, Provider: managedAgentProviderClaude, Cwd: "/tmp/docs", VisibleSlot: managedAgentHiddenSlot},
+			{PaneID: 20, Provider: agent.Claude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
+			{PaneID: 30, Provider: agent.Codex, Cwd: "/tmp/tests", VisibleSlot: managedAgentSlotTwo},
+			{PaneID: 40, Provider: agent.Claude, Cwd: "/tmp/docs", VisibleSlot: managedAgentHiddenSlot},
 		},
 	}
 
@@ -463,7 +464,7 @@ func TestAttachManagedPaneToSlot_DoesNotDriftFixedMarmotaColsAcrossSwaps(t *test
 		state := weztermPaneLayoutState{
 			FixedMarmotaCols: fixedMarmotaCols,
 			Sessions: []managedAgentSession{
-				{PaneID: 30, Provider: managedAgentProviderClaude, VisibleSlot: managedAgentHiddenSlot},
+				{PaneID: 30, Provider: agent.Claude, VisibleSlot: managedAgentHiddenSlot},
 			},
 		}
 		tabPanes := []weztermPane{
@@ -538,8 +539,14 @@ func marshalWeztermPanesForTest(panes ...weztermPane) string {
 	return string(data)
 }
 
-func TestProviderTokens(t *testing.T) {
-	assert.Equal(t, "c", managedAgentSession{Provider: managedAgentProviderClaude}.providerToken())
-	assert.Equal(t, "x", managedAgentSession{Provider: managedAgentProviderCodex}.providerToken())
-	assert.Equal(t, "?", managedAgentSession{Provider: "coco"}.providerToken(), "a provider Marmota no longer starts")
+// A pane saved by a build from before package agent names its agent as
+// that build did: it is read as the agent's ID.
+func TestASavedPaneNamedTheOldWayIsReadAsItsAgent(t *testing.T) {
+	for saved, want := range map[string]agent.ID{"claude": agent.Claude, "codex": agent.Codex, "unknown": "",
+		"co": agent.Codex} {
+		var s managedAgentSession
+		require.NoError(t, json.Unmarshal([]byte(`{"pane_id":7,"provider":"`+saved+`"}`), &s))
+		assert.Equal(t, want, s.Provider, saved)
+		assert.Equal(t, 7, s.PaneID)
+	}
 }

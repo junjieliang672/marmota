@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 // Status is what a session is doing right now.
@@ -29,16 +31,6 @@ const (
 	StatusUnknown Status = "unknown"
 )
 
-// Agent is the program a session runs in.
-type Agent string
-
-const (
-	// AgentClaude is Claude Code, and the zero value.
-	AgentClaude Agent = ""
-	// AgentCodex is OpenAI's Codex CLI (see package codexsession).
-	AgentCodex Agent = "codex"
-)
-
 // Session is one Claude Code session, live or past, or one of Codex's,
 // which package codexsession lists in the same form.
 // AppSession is what claude.ai says of a session on another computer.
@@ -54,8 +46,9 @@ type AppSession struct {
 }
 
 type Session struct {
-	ID    string
-	Agent Agent
+	ID string
+	// Agent is the program it runs in; "" for Claude Code: AgentID says so.
+	Agent agent.ID
 	// Host is the computer it runs on, as Marmota names it; "" for this one.
 	Host string
 	// App is set for a session on another computer, listed from claude.ai:
@@ -113,9 +106,9 @@ type Session struct {
 	PrintOnly bool
 }
 
-// IsCodex reports a Codex session.
-func (s Session) IsCodex() bool {
-	return s.Agent == AgentCodex
+// AgentID is the program it runs in: Claude Code when none was set.
+func (s Session) AgentID() agent.ID {
+	return s.Agent.Or()
 }
 
 // UpdateMark is the moment that counts as "something new to read": the end of

@@ -16,8 +16,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/junjieliang672/marmota/src/internal/common"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
-	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 	"github.com/junjieliang672/marmota/src/pkg/words"
 )
 
@@ -31,18 +31,13 @@ const (
 // Composer is the Ask bar.
 type Composer struct {
 	input textinput.Model
-	// model and effort index claudeask.Models and claudeask.Efforts, and
-	// permission claudeask.PermissionModes: how a session the bar starts or
-	// resumes runs.
-	model, effort, permission int
-	// codex is set when a session the bar starts runs in Codex rather than
-	// Claude Code. codexModel and codexEffort are the choices for it, ""
-	// keeping Codex's, among codexModels; codexDefault is Codex's model.
-	codex                   bool
-	codexModel, codexEffort string
-	codexModels             []codexsession.Model
-	codexDefault            string
-	history                 []string
+	// agent is the agent a session the bar starts runs in; offers what the
+	// bar offers each agent's sessions, and chosen what was chosen for each,
+	// "" keeping the agent's own.
+	agent   agent.ID
+	offers  map[agent.ID]AgentOffer
+	chosen  map[agent.ID]AgentChoice
+	history []string
 	// recallFrom, when set, is what up and down step through instead of
 	// history: what was said to the session the bar writes to.
 	recallFrom []string
@@ -77,19 +72,64 @@ func NewComposer() Composer {
 	in.Placeholder = "Write to this session, or describe a task"
 	in.CharLimit = inputCharLimit
 	in.Cursor.SetMode(cursor.CursorHide) // the bar draws its own cursor
-	c := Composer{input: in, histPos: -1, mentions: map[string]string{}, sessions: map[string]bool{}}
+	c := Composer{input: in, histPos: -1, mentions: map[string]string{}, sessions: map[string]bool{},
+		offers: make(map[agent.ID]AgentOffer)}
 	c.ResetChoices()
 	return c
 }
 
-// defaultEffort is the effort a new session gets unless another is chosen.
-const defaultEffort = "medium"
+// AgentOffer is what the bar offers the sessions of an agent it starts.
+type AgentOffer struct {
+	// Models are the models the model key steps through, "" (the agent's
+	// own) first.
+	Models []string
+	// Efforts are the efforts model takes, "" (the agent's own) first;
+	// model "" is the agent's own.
+	Efforts func(model string) []string
+	// ResetEffort is the effort chosen again after each start.
+	ResetEffort string
+	// StartEffort is the effort a session of model gets while none is
+	// chosen; nil, or "", leaves it the agent's own.
+	StartEffort func(model string) string
+	// DefaultModel and DefaultEffort name the model and effort "" stands
+	// for, to show; "" when unknown.
+	DefaultModel, DefaultEffort string
+}
+
+// AgentChoice is a model and an effort chosen; "" keeps the agent's own.
+type AgentChoice struct {
+	Model, Effort string
+}
+
+// SetOffer gives what the bar offers an agent's sessions. A choice kept from
+// before that it no longer offers goes back to the agent's own; while its
+// models aren't known (Models has "" alone, or nothing), what was chosen
+// stays.
+func (c *Composer) SetOffer(id agent.ID, offer AgentOffer) {
+	c.offers[id] = offer
+	ch, had := c.chosen[id]
+	if !had {
+		ch.Effort = offer.ResetEffort
+	}
+	if len(offer.Models) > 1 {
+		if !slices.Contains(offer.Models, ch.Model) {
+			ch.Model = ""
+		}
+		if !slices.Contains(c.EffortChoices(id, ch.Model), ch.Effort) {
+			ch.Effort = ""
+		}
+	}
+	c.chosen[id] = ch
+}
 
 // ResetChoices goes back to what a new session gets unless you choose
-// otherwise: Claude Code, its default model, medium effort.
+// otherwise: the first agent, its own model, and the effort it resets to.
 func (c *Composer) ResetChoices() {
-	c.codex, c.model, c.codexModel, c.codexEffort = false, 0, "", ""
-	c.effort = max(0, slices.Index(claudeask.Efforts, defaultEffort))
+	c.agent = agent.First()
+	c.chosen = make(map[agent.ID]AgentChoice)
+	for id, offer := range c.offers {
+		c.chosen[id] = AgentChoice{Effort: offer.ResetEffort}
+	}
 }
 
 // Focus gives the bar the keyboard.
@@ -236,122 +276,59 @@ func (c *Composer) SetMentions(mentions map[string]string) {
 	}
 }
 
-// Choices are the model and effort a session the bar starts gets, Claude
-// Code's or Codex's; "" keeps its own.
+// Choices are the model and effort a session the bar starts gets: those
+// chosen for its agent, the effort it starts with while none is; ""
+// keeps the agent's own.
 func (c *Composer) Choices() (string, string) {
-	if c.codex {
-		return c.CodexChoices()
+	ch := c.chosen[c.agent]
+	if ch.Effort == "" {
+		if start := c.offers[c.agent].StartEffort; start != nil {
+			ch.Effort = start(ch.Model)
+		}
 	}
-	return c.ClaudeChoices()
+	return ch.Model, ch.Effort
 }
 
-// ClaudeChoices are the model and effort for a Claude Code session.
-func (c *Composer) ClaudeChoices() (string, string) {
-	return claudeask.Models[c.model], claudeask.Efforts[c.effort]
+// Defaults name the model and effort "" stands for in the agent a session
+// the bar starts runs in; "" when unknown.
+func (c *Composer) Defaults() (string, string) {
+	offer := c.offers[c.agent]
+	return offer.DefaultModel, offer.DefaultEffort
 }
 
-// SetChoices restores the model and effort chosen earlier for a Claude Code
-// session.
+// SetChoices restores the model and effort chosen earlier for the agent a
+// session the bar starts runs in.
 func (c *Composer) SetChoices(model, effort string) {
-	c.model = max(0, slices.Index(claudeask.Models, model))
-	c.effort = max(0, slices.Index(claudeask.Efforts, effort))
+	c.chosen[c.agent] = AgentChoice{Model: model, Effort: effort}
 }
 
-// StartsCodex reports that a session the bar starts runs in Codex.
-func (c *Composer) StartsCodex() bool { return c.codex }
+// Agent is the agent a session the bar starts runs in.
+func (c *Composer) Agent() agent.ID { return c.agent }
 
-// SetStartsCodex chooses Codex, or Claude Code, for the sessions the bar
-// starts.
-func (c *Composer) SetStartsCodex(codex bool) { c.codex = codex }
+// SetAgent chooses the agent the sessions the bar starts run in.
+func (c *Composer) SetAgent(id agent.ID) { c.agent = id.Or() }
 
-// CodexChoices are the model and effort for a Codex session.
-func (c *Composer) CodexChoices() (string, string) { return c.codexModel, c.codexEffort }
-
-// SetCodexChoices restores the model and effort chosen earlier for a Codex
-// session.
-func (c *Composer) SetCodexChoices(model, effort string) {
-	c.codexModel, c.codexEffort = model, effort
+// ModelChoices are the models the bar offers an agent's sessions, "" (the
+// agent's own) first.
+func (c *Composer) ModelChoices(id agent.ID) []string {
+	if models := c.offers[id].Models; len(models) > 0 {
+		return models
+	}
+	return []string{""}
 }
 
-// SetCodexModels gives the models Codex offers, and its own, which a Codex
-// session gets when the bar keeps Codex's choice. A choice kept from
-// before that Codex no longer offers goes back to Codex's.
-func (c *Composer) SetCodexModels(models []codexsession.Model, defaultModel string) {
-	c.codexModels, c.codexDefault = models, defaultModel
-	if len(models) == 0 {
-		return
+// EffortChoices are the efforts the bar offers a session of an agent's
+// model, "" (its own) first.
+func (c *Composer) EffortChoices(id agent.ID, model string) []string {
+	if efforts := c.offers[id].Efforts; efforts != nil {
+		return efforts(model)
 	}
-	if !slices.Contains(c.codexModelChoices(), c.codexModel) {
-		c.codexModel = ""
-	}
-	if !slices.Contains(c.codexEffortChoices(), c.codexEffort) {
-		c.codexEffort = ""
-	}
+	return []string{""}
 }
-
-// CodexStartEffort is the effort a Codex session the bar starts gets: the
-// one chosen, else medium, or the model's own when it doesn't take medium.
-func (c *Composer) CodexStartEffort() string {
-	if c.codexEffort != "" {
-		return c.codexEffort
-	}
-	id := c.codexModel
-	if id == "" {
-		id = c.codexDefault
-	}
-	for _, m := range c.codexModels {
-		if m.ID == id && m.DefaultEffort != "" && !slices.Contains(m.Efforts, defaultEffort) {
-			return m.DefaultEffort
-		}
-	}
-	return defaultEffort
-}
-
-// codexEffortsFallback are the efforts offered when Codex's list of models
-// can't be read.
-var codexEffortsFallback = []string{"low", "medium", "high", "xhigh"} //nolint:gochecknoglobals // fixed list
-
-// CodexModelChoices are the Codex models to step through: "" (keep the
-// one there is), then those Codex's picker offers.
-func (c *Composer) CodexModelChoices() []string {
-	out := []string{""}
-	for _, m := range c.codexModels {
-		out = append(out, m.ID)
-	}
-	return out
-}
-
-// CodexEffortChoices are the efforts a Codex model takes, "" (keep the one
-// there is) first; model "" is Codex's own.
-func (c *Composer) CodexEffortChoices(model string) []string {
-	if model == "" {
-		model = c.codexDefault
-	}
-	efforts := codexEffortsFallback
-	for _, m := range c.codexModels {
-		if m.ID == model && len(m.Efforts) > 0 {
-			efforts = m.Efforts
-		}
-	}
-	return append([]string{""}, efforts...)
-}
-
-func (c *Composer) codexModelChoices() []string  { return c.CodexModelChoices() }
-func (c *Composer) codexEffortChoices() []string { return c.CodexEffortChoices(c.codexModel) }
 
 // NextChoice is the choice after current in choices, round to the first.
 func NextChoice(choices []string, current string) string {
 	return choices[(slices.Index(choices, current)+1)%len(choices)]
-}
-
-// PermissionMode is the mode a session the bar starts or resumes runs in.
-func (c *Composer) PermissionMode() string {
-	return claudeask.PermissionModes[c.permission]
-}
-
-// SetPermissionMode restores a permission mode chosen earlier.
-func (c *Composer) SetPermissionMode(mode string) {
-	c.permission = max(0, slices.Index(claudeask.PermissionModes, mode))
 }
 
 // History is what was sent, oldest first.
@@ -405,20 +382,18 @@ func (c *Composer) HandleKey(msg tea.KeyMsg) tea.Cmd {
 	key := msg.String()
 	switch {
 	case slices.Contains(common.Hotkeys.AskChooseAgent, key):
-		c.codex = !c.codex
-	case slices.Contains(common.Hotkeys.AskChooseModel, key) && c.codex:
-		c.codexModel = NextChoice(c.codexModelChoices(), c.codexModel)
-		if !slices.Contains(c.codexEffortChoices(), c.codexEffort) {
-			c.codexEffort = "" // the model doesn't take it
-		}
+		c.agent = c.agent.Next()
 	case slices.Contains(common.Hotkeys.AskChooseModel, key):
-		c.model = (c.model + 1) % len(claudeask.Models)
-	case slices.Contains(common.Hotkeys.AskChooseEffort, key) && c.codex:
-		c.codexEffort = NextChoice(c.codexEffortChoices(), c.codexEffort)
+		ch := c.chosen[c.agent]
+		ch.Model = NextChoice(c.ModelChoices(c.agent), ch.Model)
+		if !slices.Contains(c.EffortChoices(c.agent, ch.Model), ch.Effort) {
+			ch.Effort = "" // the model doesn't take it
+		}
+		c.chosen[c.agent] = ch
 	case slices.Contains(common.Hotkeys.AskChooseEffort, key):
-		c.effort = (c.effort + 1) % len(claudeask.Efforts)
-	case slices.Contains(common.Hotkeys.AskChoosePermissionMode, key):
-		c.permission = (c.permission + 1) % len(claudeask.PermissionModes)
+		ch := c.chosen[c.agent]
+		ch.Effort = NextChoice(c.EffortChoices(c.agent, ch.Model), ch.Effort)
+		c.chosen[c.agent] = ch
 	case slices.Contains(common.Hotkeys.AskClear, key):
 		c.Clear()
 	case slices.Contains(common.Hotkeys.AskPrevious, key):
@@ -549,18 +524,17 @@ func newComposerStyles() composerStyles {
 type Sending struct {
 	// Text is what happens, e.g. "typed into its pane (hidden)".
 	Text string
-	// Fixed is set when the bar's permission mode doesn't apply, as for a
-	// running session, which gets the question typed into its pane.
+	// Fixed is set when the bar's choices don't apply, as for a running
+	// session, which gets the question typed into its pane.
 	Fixed bool
 	// Model and Effort are what a running session answers with, which the
 	// bar's choices don't change; "" when unknown.
 	Model, Effort string
 	// DefaultModel and DefaultEffort are what a new session gets when the
-	// bar keeps its choice: Claude Code's, or Codex's when Codex is chosen;
-	// "" when it sets none.
+	// bar keeps its choice: the chosen agent's; "" when it sets none.
 	DefaultModel, DefaultEffort string
-	// New is set when sending starts a session: the bar's choice of Claude
-	// Code or Codex applies.
+	// New is set when sending starts a session: the bar's choice of agent
+	// applies.
 	New bool
 	// Resume is the title of the ended session sending resumes in place of
 	// starting one; "" when it starts one.
@@ -700,7 +674,7 @@ func (c *Composer) choicesLines(width int, sending Sending, st composerStyles) [
 	if !sending.Fixed {
 		model, effort = c.Choices()
 		if model == "" {
-			model = sending.DefaultModel // Claude Code's, or Codex's
+			model = sending.DefaultModel // the agent's own
 		}
 		if effort == "" {
 			effort = sending.DefaultEffort
@@ -741,11 +715,9 @@ func (c *Composer) keysLines(width int, sending Sending, st composerStyles) []st
 	if c.Focused() {
 		keys = [][2]string{{"enter", "send"}}
 		if sending.New {
-			other := "Codex"
-			if c.codex {
-				other = "Claude Code"
+			if next := c.agent.Next(); next != c.agent {
+				keys = append(keys, [2]string{firstKey(common.Hotkeys.AskChooseAgent), next.Name()})
 			}
-			keys = append(keys, [2]string{firstKey(common.Hotkeys.AskChooseAgent), other})
 			resume := "resume one"
 			if sending.Resume != "" {
 				resume = "another"
@@ -753,9 +725,6 @@ func (c *Composer) keysLines(width int, sending Sending, st composerStyles) []st
 			keys = append(keys, [2]string{firstKey(common.Hotkeys.AskResume), resume})
 		}
 		keys = append(keys, [2]string{"↑↓", "history"}, [2]string{firstKey(common.Hotkeys.AskClear), "clear"})
-		if !sending.Fixed {
-			keys = append(keys, [2]string{firstKey(common.Hotkeys.AskChoosePermissionMode), "permissions"})
-		}
 		esc := c.escText
 		if esc == "" {
 			esc = "back to the list"

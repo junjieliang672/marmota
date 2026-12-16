@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -345,7 +346,7 @@ func TestCollectListsLoadedAndRecentSessions(t *testing.T) {
 	require.Len(t, sessions, 2)
 	s := sessions[0]
 	assert.Equal(t, "t1", s.ID)
-	assert.True(t, s.IsCodex())
+	assert.Equal(t, agent.Codex, s.AgentID())
 	assert.True(t, s.Live)
 	assert.Equal(t, claudesession.StatusWaiting, s.Status)
 	assert.Equal(t, name, s.Title)

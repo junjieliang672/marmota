@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
@@ -16,8 +17,8 @@ import (
 
 // The Ask box resumes a session that has ended instead of starting one
 // (ask_resume, ctrl+r, while it writes to a new session): the go to list opens
-// on its Resume section alone, the five ended sessions last used of Claude
-// Code and of Codex, and the one picked is where enter goes. With a draft,
+// on its Resume section alone, the five ended sessions last used of each
+// agent, and the one picked is where enter goes. With a draft,
 // it is resumed in the background with the draft as its first message, as
 // a new session starts; with none, too. Either way the Sessions box goes
 // on its row.
@@ -25,7 +26,7 @@ import (
 // resumeTarget is the ended session the Ask box resumes.
 type resumeTarget struct {
 	id, title string
-	codex     bool
+	agent     agent.ID
 }
 
 // resumeShown is how many ended sessions of each agent the go to list lists:
@@ -81,10 +82,10 @@ func (m *model) applyResumeEnded(msg resumeEndedMsg) {
 	m.refreshJump()
 }
 
-// endedSessions are the five ended sessions of Codex, or of Claude Code,
-// last used, newest first: of the day's the sessions list keeps, and the
-// older ones read for the go to list.
-func (m *model) endedSessions(codex bool) []claudesession.Session {
+// endedSessions are the five ended sessions of an agent last used, newest
+// first: of the day's the sessions list keeps, and the older ones read for
+// the go to list.
+func (m *model) endedSessions(id agent.ID) []claudesession.Session {
 	var sessions []claudesession.Session
 	listed := map[string]bool{}
 	for _, s := range append(append([]claudesession.Session(nil), m.claude.snapshot.Past...), m.resume.ended...) {
@@ -96,7 +97,7 @@ func (m *model) endedSessions(codex bool) []claudesession.Session {
 	slices.SortStableFunc(sessions, func(a, b claudesession.Session) int { return b.LastActivity.Compare(a.LastActivity) })
 	var out []claudesession.Session
 	for _, s := range sessions {
-		if s.Live || s.IsCodex() != codex || m.isRunning(s.ID) {
+		if s.Live || s.AgentID() != id || m.isRunning(s.ID) {
 			continue
 		}
 		out = append(out, s)
@@ -132,8 +133,8 @@ func (m *model) findResumable(id string) (claudesession.Session, bool) {
 
 // setResumeTarget has the Ask box resume s, in the agent it ran in.
 func (m *model) setResumeTarget(s claudesession.Session) {
-	m.sessions.composer.SetStartsCodex(s.IsCodex())
-	m.ask.resume = &resumeTarget{id: s.ID, title: s.DisplayTitle(), codex: s.IsCodex()}
+	m.sessions.composer.SetAgent(s.AgentID())
+	m.ask.resume = &resumeTarget{id: s.ID, title: s.DisplayTitle(), agent: s.AgentID()}
 }
 
 // resumeFromAsk resumes the picked session in a hidden pane: enter with no
@@ -156,26 +157,17 @@ func (m *model) resumeFromAsk(r resumeTarget) tea.Cmd {
 }
 
 // resumeInBackground resumes the picked session in a hidden pane, with
-// question as its first message, in the permission mode, model and effort
-// the bar shows, as a new session would start.
+// question as its first message, in the model and effort the bar shows, as
+// a new session would start.
 func (m *model) resumeInBackground(r resumeTarget, question string) (tea.Cmd, error) {
 	s, ok := m.findResumable(r.id)
 	if !ok {
 		return nil, errors.New(r.title + " is no longer listed")
 	}
 	home, _ := os.UserHomeDir()
-	c := &m.sessions.composer
-	model, effort := c.Choices()
-	var command string
-	if r.codex {
-		args := append([]string{"resume", r.id}, codexsession.PermissionArgs(c.PermissionMode())...)
-		args = append(args, codexsession.ModelArgs(model)...)
-		command = codexLaunch(append(args, "--", claudeask.Prompt(question, m.codexAskContext(), home))...)
-	} else {
-		args := append(claudeask.PermissionArgs(c.PermissionMode()), claudeask.ChoiceArgs(model, effort)...)
-		command = claudeResumeCommand(r.id, append(args, sessionNameArgs(s)...),
-			claudeask.Prompt(question, m.askContext(), home))
-	}
+	model, effort := m.sessions.composer.Choices()
+	command := driverFor(s).resumeWithCommand(s, model, effort,
+		claudeask.Prompt(question, m.agentAskContext(s.AgentID()), home))
 	cmd, err := m.resumeHidden(s, command)
 	if err != nil {
 		return nil, err
@@ -192,39 +184,23 @@ func (m *model) resumeHidden(s claudesession.Session, command string) (tea.Cmd, 
 		return nil, errors.New("resuming a session needs Marmota running in WezTerm")
 	}
 	folder := m.claudeSessionDir(s)
-	provider := managedAgentProviderClaude
-	if s.IsCodex() {
-		provider = managedAgentProviderCodex
-	}
-	paneID, err := m.launchParkedAgent(folder, command, provider, s.ID)
+	paneID, err := m.launchParkedAgent(folder, command, s.AgentID(), s.ID)
 	if err != nil {
 		return nil, err
 	}
-	if s.IsCodex() {
-		m.recordCodexPane(s.ID, paneID)
-	}
+	driverFor(s).attachPane(m, s.ID, paneID)
 	if m.ask.starts == nil {
 		m.ask.starts = make(map[string]*askStart)
 	}
 	m.ask.starts[s.ID] = &askStart{id: s.ID, paneID: paneID, folder: folder, title: s.DisplayTitle(),
-		began: time.Now(), codex: s.IsCodex(), resumed: true}
+		began: time.Now(), agent: s.AgentID(), resumed: true}
 	m.flashClaude("Resuming " + s.DisplayTitle() + " in the background")
 	return m.watchAskStart(s.ID), nil
 }
 
 // resumeCommand resumes s as it ran, with no message.
 func resumeCommand(s claudesession.Session) string {
-	if s.IsCodex() {
-		return codexLaunch(append([]string{"resume", s.ID}, codexsession.LaunchArgs()...)...)
-	}
-	command := "claude --resume " + shellQuote(s.ID) + " --dangerously-skip-permissions"
-	for _, arg := range sessionNameArgs(s) {
-		command += " " + shellQuote(arg)
-	}
-	if s.RemoteControl {
-		command += " --remote-control"
-	}
-	return command
+	return driverFor(s).resumeCommand(s)
 }
 
 // sessionNameArgs has a resumed Claude Code session keep the name it was
@@ -233,7 +209,7 @@ func resumeCommand(s claudesession.Session) string {
 // anew, "marmota-41", and that one is what @name in another session reaches.
 // The session then had two names, and the one you gave it mentioned nobody.
 func sessionNameArgs(s claudesession.Session) []string {
-	if title := strings.TrimSpace(s.Title); s.Named && title != "" && !s.IsCodex() {
+	if title := strings.TrimSpace(s.Title); s.Named && title != "" && s.AgentID() == agent.Claude {
 		return []string{"--name", title}
 	}
 	return nil

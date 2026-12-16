@@ -14,6 +14,7 @@ import (
 
 	variable "github.com/junjieliang672/marmota/src/config"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -81,8 +82,8 @@ func TestOpenClaudeSession_ShowsHiddenManagedPaneBesideMarmota(t *testing.T) {
 		ManagedPaneIDs:   []int{20},
 		FixedMarmotaCols: 74,
 		Sessions: []managedAgentSession{
-			{PaneID: 20, Provider: managedAgentProviderClaude, Cwd: "/tmp/a", VisibleSlot: managedAgentSlotOne},
-			{PaneID: 30, Provider: managedAgentProviderClaude, Cwd: "/tmp/b"},
+			{PaneID: 20, Provider: agent.Claude, Cwd: "/tmp/a", VisibleSlot: managedAgentSlotOne},
+			{PaneID: 30, Provider: agent.Claude, Cwd: "/tmp/b"},
 		},
 	}
 	require.NoError(t, saveWeztermPaneLayoutState(10, state))
@@ -310,8 +311,8 @@ func TestReconcileParksStrayHiddenPanesInHiddenWorkspace(t *testing.T) {
 	state := weztermPaneLayoutState{
 		ManagedPaneIDs: []int{20},
 		Sessions: []managedAgentSession{
-			{PaneID: 20, Provider: managedAgentProviderClaude, VisibleSlot: managedAgentSlotOne},
-			{PaneID: 40, Provider: managedAgentProviderClaude},
+			{PaneID: 20, Provider: agent.Claude, VisibleSlot: managedAgentSlotOne},
+			{PaneID: 40, Provider: agent.Claude},
 		},
 	}
 	calls := installFakeExec(t,

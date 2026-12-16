@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/junjieliang672/marmota/src/internal/common"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -23,7 +24,7 @@ func resumeTestModel(t *testing.T) (*model, *fakeWezterm) {
 	now := time.Now()
 	m.claude.snapshot.Past = []claudesession.Session{
 		{ID: "cc-else", Title: "tidy the release notes", Cwd: t.TempDir(), LastActivity: now.Add(-time.Hour)},
-		{ID: "cx-here", Title: "port the parser", Cwd: here, Agent: claudesession.AgentCodex,
+		{ID: "cx-here", Title: "port the parser", Cwd: here, Agent: agent.Codex,
 			LastActivity: now.Add(-90 * time.Minute)},
 		{ID: "cc-here", Title: "group the logos", Cwd: here, LastActivity: now.Add(-2 * time.Hour)},
 	}
@@ -66,7 +67,7 @@ func TestCtrlRListsTheEndedSessionsOfBothAgents(t *testing.T) {
 	press(m, "enter")
 	assert.False(t, m.jumpUI.IsOpen())
 	assert.Equal(t, dockAskFocus, m.focusPanel, "back in the Ask box")
-	assert.True(t, m.sessions.composer.StartsCodex(), "the box starts the agent it ran in")
+	assert.Equal(t, agent.Codex, m.sessions.composer.Agent(), "the box starts the agent it ran in")
 	assert.Contains(t, viewText(m), "resumes port the parser in the background")
 	assert.Contains(t, askKeys(m), "ctrl+r another")
 
@@ -87,15 +88,15 @@ func TestTheResumeSectionShowsTheFiveUsedLastOfEachAgent(t *testing.T) {
 	m.resume.ended = []claudesession.Session{
 		{ID: "cc-old", Title: "last week", Cwd: t.TempDir(), LastActivity: now.Add(-7 * 24 * time.Hour)},
 		{ID: "cc-recent", Title: "read for the list", Cwd: t.TempDir(), LastActivity: now.Add(-30 * time.Minute)},
-		{ID: "cx-1", Title: "a codex one", Agent: claudesession.AgentCodex, LastActivity: now.Add(-3 * 24 * time.Hour)},
+		{ID: "cx-1", Title: "a codex one", Agent: agent.Codex, LastActivity: now.Add(-3 * 24 * time.Hour)},
 	}
 
 	var ids []string
-	for _, s := range m.endedSessions(false) {
+	for _, s := range m.endedSessions(agent.Claude) {
 		ids = append(ids, s.ID)
 	}
 	assert.Equal(t, []string{"cc-0", "cc-recent", "cc-1", "cc-2", "cc-3"}, ids)
-	require.Len(t, m.endedSessions(true), 1)
+	require.Len(t, m.endedSessions(agent.Codex), 1)
 }
 
 func TestEnterResumesThePickedSessionWithTheDraft(t *testing.T) {

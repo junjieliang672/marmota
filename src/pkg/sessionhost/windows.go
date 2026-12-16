@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 // Window is one of Marmota's tmux windows: one session.
@@ -24,24 +26,11 @@ type Window struct {
 	Active bool
 }
 
-// Name prefixes: a window's name says whose session it holds.
-const (
-	ClaudePrefix = "cc-"
-	CodexPrefix  = "co-"
-)
-
-// NameFor is the window name for an agent's session id: "cc-<id>".
-func NameFor(prefix, id string) string { return prefix + id }
-
-// SessionOf returns the prefix and the id a window's name holds, and false
-// for a window that holds no session, such as the first one.
-func SessionOf(name string) (prefix, id string, ok bool) {
-	for _, p := range []string{ClaudePrefix, CodexPrefix} {
-		if rest, found := strings.CutPrefix(name, p); found && rest != "" {
-			return p, rest, true
-		}
-	}
-	return "", "", false
+// SessionOf returns the agent and the session id a window's name holds
+// ("cc-<id>": agent.ID's Window), and false for a window that holds no
+// session, such as the first one.
+func SessionOf(name string) (agent.ID, string, bool) {
+	return agent.OfWindow(name)
 }
 
 const windowFormat = "#{window_id}\t#{window_name}\t#{pane_id}\t#{pane_pid}\t#{pane_current_path}\t" +

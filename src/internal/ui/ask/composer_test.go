@@ -14,8 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/junjieliang672/marmota/src/internal/common"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
+	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
-	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 )
 
 func TestMain(m *testing.M) {
@@ -71,16 +72,36 @@ func TestMentionsAreAddedOnceAndKeptWithTheirPaths(t *testing.T) {
 	assert.Empty(t, c.Mentions())
 }
 
-func TestTheBarsKeys(t *testing.T) {
+// testComposer is a bar offered what Claude Code's sessions are, and a
+// second agent's, whose models take efforts of their own.
+func testComposer() Composer {
 	c := NewComposer()
+	c.SetOffer(agent.Claude, AgentOffer{
+		Models:      claudeask.Models,
+		Efforts:     func(string) []string { return claudeask.Efforts },
+		ResetEffort: "medium",
+	})
+	c.SetOffer(agent.Codex, AgentOffer{
+		Models: []string{"", "sol", "luna"},
+		Efforts: func(model string) []string {
+			if model == "luna" {
+				return []string{"", "low", "high"}
+			}
+			return []string{"", "low", "ultra"}
+		},
+		StartEffort: func(string) string { return "medium" },
+	})
+	return c
+}
+
+func TestTheBarsKeys(t *testing.T) {
+	c := testComposer()
 	c.Focus()
-	c.HandleKey(key("shift+tab"))
-	assert.Equal(t, "acceptEdits", c.PermissionMode())
 	c.HandleKey(key("tab"))
 	assert.Empty(t, c.Value(), "tab types nothing")
-	assert.True(t, c.StartsCodex(), "it chooses Codex for a new session")
+	assert.Equal(t, agent.Codex, c.Agent(), "it chooses the next agent for a new session")
 	c.HandleKey(key("tab"))
-	assert.False(t, c.StartsCodex(), "and Claude Code again")
+	assert.Equal(t, agent.Claude, c.Agent(), "and round to the first again")
 	c.HandleKey(key("ctrl+o"))
 	model, _ := c.Choices()
 	assert.Equal(t, "opus", model)
@@ -102,76 +123,57 @@ func TestTheBarsKeys(t *testing.T) {
 	assert.Equal(t, []string{"first", "second", "draft"}, c.History())
 }
 
-// With Codex chosen, the model and effort keys step through Codex's models,
-// and the efforts the chosen one takes; Claude Code's choices stay.
-func TestCodexHasItsOwnModelsAndEfforts(t *testing.T) {
-	c := NewComposer()
+// With another agent chosen, the model and effort keys step through what
+// it offers, and the efforts the chosen model takes; the first agent's
+// choices stay.
+func TestEachAgentHasItsOwnModelsAndEfforts(t *testing.T) {
+	c := testComposer()
 	c.Focus()
 	c.SetChoices("opus", "max")
-	c.SetCodexModels([]codexsession.Model{
-		{ID: "sol", Efforts: []string{"low", "ultra"}},
-		{ID: "luna", Efforts: []string{"low", "high"}},
-	}, "sol")
 	c.HandleKey(key("tab"))
 	choices := func() [2]string {
 		model, effort := c.Choices()
 		return [2]string{model, effort}
 	}
-	assert.Equal(t, [2]string{"", ""}, choices(), "Codex's own")
+	assert.Equal(t, [2]string{"", "medium"}, choices(), "its own model, at the effort it starts with")
 	c.HandleKey(key("ctrl+t"))
 	c.HandleKey(key("ctrl+t"))
-	assert.Equal(t, [2]string{"", "ultra"}, choices(), "Codex's own model, sol, takes ultra")
+	assert.Equal(t, [2]string{"", "ultra"}, choices(), "its own model, sol, takes ultra")
 	c.HandleKey(key("ctrl+o"))
 	assert.Equal(t, [2]string{"sol", "ultra"}, choices())
 	c.HandleKey(key("ctrl+o"))
-	assert.Equal(t, [2]string{"luna", ""}, choices(), "luna doesn't take ultra")
+	assert.Equal(t, [2]string{"luna", "medium"}, choices(), "luna doesn't take ultra")
 	c.HandleKey(key("ctrl+t"))
 	c.HandleKey(key("ctrl+t"))
 	assert.Equal(t, [2]string{"luna", "high"}, choices())
 	c.HandleKey(key("ctrl+o"))
-	assert.Equal(t, [2]string{"", ""}, choices(), "round to Codex's own, sol, which doesn't take high")
+	assert.Equal(t, [2]string{"", "medium"}, choices(), "round to its own, sol, which doesn't take high")
 	c.HandleKey(key("ctrl+t"))
 
 	c.HandleKey(key("tab"))
-	assert.Equal(t, [2]string{"opus", "max"}, choices(), "Claude Code's choices stayed")
-	model, effort := c.CodexChoices()
-	assert.Equal(t, [2]string{"", "low"}, [2]string{model, effort}, "and so did Codex's")
+	assert.Equal(t, [2]string{"opus", "max"}, choices(), "the first agent's choices stayed")
+	c.HandleKey(key("tab"))
+	assert.Equal(t, [2]string{"", "low"}, choices(), "and so did the second's")
 
-	c.SetCodexChoices("retired", "ultra")
-	c.SetCodexModels([]codexsession.Model{{ID: "sol", Efforts: []string{"low"}}}, "sol")
-	model, effort = c.CodexChoices()
-	assert.Equal(t, [2]string{"", ""}, [2]string{model, effort}, "what Codex no longer offers goes back to its own")
-}
-
-// A Codex session starts at medium unless another effort is chosen, or the
-// model doesn't take medium.
-func TestCodexSessionsStartAtMedium(t *testing.T) {
-	c := NewComposer()
-	assert.Equal(t, "medium", c.CodexStartEffort(), "Codex's models unknown")
-	c.SetCodexModels([]codexsession.Model{
-		{ID: "sol", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "low"},
-		{ID: "mini", Efforts: []string{"low", "high"}, DefaultEffort: "low"},
-	}, "sol")
-	assert.Equal(t, "medium", c.CodexStartEffort(), "not Codex's own low")
-	c.SetCodexChoices("mini", "")
-	assert.Equal(t, "low", c.CodexStartEffort(), "mini doesn't take medium: its own")
-	c.SetCodexChoices("sol", "high")
-	assert.Equal(t, "high", c.CodexStartEffort())
+	c.SetChoices("retired", "ultra")
+	c.SetOffer(agent.Codex, AgentOffer{Models: []string{"", "sol"},
+		Efforts: func(string) []string { return []string{"", "low"} }})
+	assert.Equal(t, [2]string{"", ""}, choices(), "what it no longer offers goes back to its own")
 }
 
 // For a new session the keys line says what tab switches to; writing to a
 // running one, whose agent is its own, it doesn't offer it.
 func TestTheBarOffersTheOtherAgent(t *testing.T) {
-	c := NewComposer()
+	c := testComposer()
 	c.Focus()
 	assert.Contains(t, ansi.Strip(c.Render(120, Sending{Text: "starts", New: true})), "tab Codex")
-	c.SetStartsCodex(true)
+	c.SetAgent(agent.Codex)
 	assert.Contains(t, ansi.Strip(c.Render(120, Sending{Text: "starts", New: true})), "tab Claude Code")
 	assert.NotContains(t, ansi.Strip(c.Render(120, Sending{Text: "typed into its pane", Fixed: true})), "tab ")
 }
 
 func TestTheBarSaysWhereItSends(t *testing.T) {
-	c := NewComposer()
+	c := testComposer()
 	out := ansi.Strip(c.Render(60, Sending{Text: "typed into its pane (hidden)", Fixed: true}))
 	assert.Contains(t, out, "K to write to the selected session", "without the keyboard it says how to get it")
 	assert.Contains(t, out, "→ typed into its pane (hidden)")
@@ -184,7 +186,8 @@ func TestTheBarSaysWhereItSends(t *testing.T) {
 	assert.Contains(t, out, "› ", "the question starts after ›")
 	assert.Contains(t, out, "Write to this session, or describe a task")
 	assert.Contains(t, out, "enter send · ↑↓ history · ctrl+u clear")
-	assert.Contains(t, out, "shift+tab permissions · esc back to the list", "wrapped, not cut")
+	assert.Contains(t, out, "esc back to the list", "wrapped, not cut")
+	assert.NotContains(t, out, "permissions", "every session skips permissions: there is no choice")
 	assert.NotContains(t, out, "…")
 	assert.Contains(t, out, "ctrl+o model default", "Claude Code's own model, when its settings name none")
 	for _, line := range strings.Split(out, "\n") {
@@ -203,7 +206,7 @@ func TestTheBarSaysWhereItSends(t *testing.T) {
 // bar's choices, else Claude Code's settings; for a running one, what it
 // answers with, which the bar's choices don't change.
 func TestTheBarSaysTheModelAndEffort(t *testing.T) {
-	c := NewComposer()
+	c := testComposer()
 	c.Focus()
 	out := ansi.Strip(c.Render(70, Sending{Text: "starts in the background", DefaultEffort: "medium"}))
 	assert.Contains(t, out, "ctrl+o model default · ctrl+t effort medium", "on a line of their own, with their keys")

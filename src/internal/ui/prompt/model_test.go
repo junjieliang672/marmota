@@ -15,6 +15,7 @@ import (
 	"github.com/junjieliang672/marmota/src/config/icon"
 	"github.com/junjieliang672/marmota/src/internal/common"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 // Initialize the globals we need for testing
@@ -87,11 +88,11 @@ func TestModel_HandleUpdate(t *testing.T) {
 		m := defaultTestModel()
 		m.Open(false)
 
-		action, _ := m.HandleUpdate(utils.TeaRuneKeyMsg(CodexCommand), defaultTestCwd)
+		action, _ := m.HandleUpdate(utils.TeaRuneKeyMsg("codex"), defaultTestCwd)
 		assert.Equal(t, common.NoAction{}, action)
 
 		action, _ = m.HandleUpdate(tea.KeyMsg{Type: tea.KeyEnter}, defaultTestCwd)
-		assert.Equal(t, common.CodexAction{}, action)
+		assert.Equal(t, common.AgentAction{Agent: agent.Codex}, action)
 
 		_, _ = m.HandleUpdate(utils.TeaRuneKeyMsg("bad_command"), defaultTestCwd)
 		action, _ = m.HandleUpdate(tea.KeyMsg{Type: tea.KeyEnter}, defaultTestCwd)
@@ -256,10 +257,10 @@ func TestModel_Render(t *testing.T) {
 			"│ >                                    │\n" +
 			"├──────────────────────────────────────┤\n" +
 			"│ ':' - Get into Shell mode            │\n" +
-			"│ 'claude' - Open Claude Code in a smar│\n" +
-			"│  claude:   Smart split, single sessio│\n" +
-			"│  claude rc: Same, with Remote Control│\n" +
-			"│ 'codex' - Open OpenAI Codex CLI in a │\n" +
+			"│ 'claude' - Open Claude Code beside Ma│\n" +
+			"│  claude:    one session in the curren│\n" +
+			"│  claude rc: the same, with Remote Con│\n" +
+			"│ 'codex' - Open Codex beside Marmota, │\n" +
 			"╰──────────────────────────────────────╯"
 		assert.Equal(t, exp, res)
 	})
@@ -325,12 +326,12 @@ func TestModel_Render(t *testing.T) {
 		curSuggestion := "'" + cmd.usage + "' - " + cmd.description
 
 		switch cmd.command {
-		case ClaudeCommand:
+		case "claude":
 			// Split multi-line description into individual suggestion lines
 			for _, line := range strings.Split(curSuggestion, "\n") {
 				claudeCmdSuggestions = append(claudeCmdSuggestions, strings.TrimSpace(line))
 			}
-		case CodexCommand:
+		case "codex":
 			codexCmdSuggestion = curSuggestion
 		default:
 			assert.Fail(t, "Unknow command")

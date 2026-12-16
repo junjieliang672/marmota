@@ -27,7 +27,7 @@ import (
 // Something like `RendererConfig` struct for `Renderer` struct in ui/renderer package
 func defaultModelConfig(toggleDotFile, toggleFooter, firstUse bool,
 	firstPanelPaths []string, zClient *zoxidelib.Client) *model {
-	return &model{
+	m := &model{
 		filePanelFocusIndex: 0,
 		focusPanel:          nonePanelFocus,
 		processBarModel:     processbar.New(),
@@ -61,6 +61,10 @@ func defaultModelConfig(toggleDotFile, toggleFooter, firstUse bool,
 		// we have it until told otherwise.
 		terminalFocused: true,
 	}
+	// What each agent's new sessions start with, before the Ask box first
+	// opens and reads it again.
+	m.setAskOffers()
+	return m
 }
 
 func newHelpMenuModal() helpMenuModal {
@@ -121,7 +125,7 @@ func getHelpMenuData() []helpMenuModalData {
 		},
 		{
 			hotkey:         common.Hotkeys.OpenAgentPrompt,
-			description:    "Agent mode: start Claude Code or Codex beside Marmota (claude, claude rc, codex)",
+			description:    "Agent mode: start an agent beside Marmota (" + agentCommandsText("") + "; claude rc)",
 			hotkeyWorkType: globalType,
 		},
 		{
@@ -224,7 +228,7 @@ func getHelpMenuData() []helpMenuModalData {
 			hotkey: []string{
 				firstKey(common.Hotkeys.OpenAgentPrompt) + "/" + firstKey(common.Hotkeys.OpenCommandLine), "",
 			},
-			description:    "Start a session (>claude, >codex) or run a command, in the panel's folder",
+			description:    "Start a session (" + agentCommandsText(">") + ") or run a command, in the panel's folder",
 			hotkeyWorkType: globalType,
 		},
 		{
@@ -263,13 +267,8 @@ func getHelpMenuData() []helpMenuModalData {
 			hotkeyWorkType: globalType,
 		},
 		{
-			hotkey:         common.Hotkeys.AskChoosePermissionMode,
-			description:    "The permission mode a session it starts runs in (bypass, accept edits, auto, plan, manual)",
-			hotkeyWorkType: globalType,
-		},
-		{
 			hotkey:         common.Hotkeys.AskChooseAgent,
-			description:    "Whether a session it starts runs in Claude Code or Codex",
+			description:    "The agent a session it starts runs in, the next one; every session skips permissions",
 			hotkeyWorkType: globalType,
 		},
 		{
@@ -299,7 +298,7 @@ func getHelpMenuData() []helpMenuModalData {
 		},
 		{
 			hotkey:         common.Hotkeys.AskResume,
-			description:    "Writing to a new session: resume an ended one instead, picked from a list of Claude Code's or Codex's",
+			description:    "Writing to a new session: resume an ended one instead, picked from a list of each agent's",
 			hotkeyWorkType: globalType,
 		},
 		{

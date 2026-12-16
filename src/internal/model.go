@@ -27,7 +27,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	variable "github.com/junjieliang672/marmota/src/config"
-	"github.com/junjieliang672/marmota/src/pkg/codexsession"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	filepreview "github.com/junjieliang672/marmota/src/pkg/file_preview"
 	stringfunction "github.com/junjieliang672/marmota/src/pkg/string_function"
 	"github.com/junjieliang672/marmota/src/pkg/words"
@@ -886,9 +886,7 @@ func (m *model) applyPromptModalAction(action common.ModelAction) {
 	}
 
 	// Close prompt immediately after successful managed agent command
-	_, isClaudeAction := action.(common.ClaudeAction)
-	_, isCodexAction := action.(common.CodexAction)
-	if (isClaudeAction || isCodexAction) && actionErr == nil {
+	if _, isAgentAction := action.(common.AgentAction); isAgentAction && actionErr == nil {
 		m.promptModal.Close()
 	}
 }
@@ -911,10 +909,8 @@ func (m *model) logAndExecuteAction(action common.ModelAction) (string, error) {
 		return "Panel directory changed", m.updateCurrentFilePanelDir(action.Location)
 	case common.OpenPanelAction:
 		return "New panel opened", m.createNewFilePanelRelativeToCurrent(action.Location)
-	case common.ClaudeAction:
-		return m.launchClaudeInWezterm(action.RemoteControl)
-	case common.CodexAction:
-		return m.launchCodexInWezterm()
+	case common.AgentAction:
+		return m.launchAgent(action.Agent, action.RemoteControl)
 	default:
 		return "", errors.New("unhandled action type")
 	}
@@ -936,36 +932,17 @@ func (m *model) applyShellCommandAction(shellCommand string) {
 	}
 }
 
-// launchAgentBesideMarmota starts an agent in the focused panel's folder
-// and shows it beside Marmota, with the keyboard in it.
-func (m *model) launchAgentBesideMarmota(command string, provider managedAgentProvider,
-	message string,
-) (string, error) {
-	return m.launchVisibleAgent(m.fileModel.filePanels[m.filePanelFocusIndex].location, command, provider, message,
-		true, "")
-}
-
-func (m *model) launchClaudeInWezterm(remoteControl bool) (string, error) {
+// launchAgent starts an agent in the focused panel's folder and shows it
+// beside Marmota, with the keyboard in it: the command prompt's command for
+// it. remoteControl, for Claude Code, gives the session Remote Control.
+func (m *model) launchAgent(id agent.ID, remoteControl bool) (string, error) {
+	command, message := driverOf(id).launchCommand(), id.Name()+" launched in new pane"
 	if remoteControl {
-		return m.launchAgentBesideMarmota(
-			"claude --dangerously-skip-permissions --remote-control",
-			managedAgentProviderClaude,
-			"Claude Code (Remote Control) launched in new pane",
-		)
+		command += " --remote-control"
+		message = id.Name() + " (Remote Control) launched in new pane"
 	}
-	return m.launchAgentBesideMarmota(
-		"claude --dangerously-skip-permissions",
-		managedAgentProviderClaude,
-		"Claude Code launched in new pane",
-	)
-}
-
-func (m *model) launchCodexInWezterm() (string, error) {
-	return m.launchAgentBesideMarmota(
-		codexLaunch(codexsession.LaunchArgs()...),
-		managedAgentProviderCodex,
-		"Codex CLI launched in new pane",
-	)
+	return m.launchVisibleAgent(m.fileModel.filePanels[m.filePanelFocusIndex].location, command, id, message,
+		true, "")
 }
 
 func (m *model) createNewFilePanelRelativeToCurrent(path string) error {

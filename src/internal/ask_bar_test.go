@@ -20,6 +20,7 @@ import (
 	sessionsui "github.com/junjieliang672/marmota/src/internal/ui/sessions"
 	"github.com/junjieliang672/marmota/src/internal/ui/sidebar"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -163,24 +164,22 @@ func TestANewSessionStartsInTheBackground(t *testing.T) {
 	assert.Equal(t, dockAskFocus, m.focusPanel, "the Ask box keeps the keyboard")
 }
 
-func TestASessionStartsInTheChosenPermissionMode(t *testing.T) {
+// Every session the Ask box starts skips permissions: there is no other
+// mode to choose.
+func TestASessionStartsSkippingPermissions(t *testing.T) {
 	ownAskHistory(t)
 	m := newClaudeTestModel(t)
 	wez := newFakeWezterm(t, marmotaTab())
 	press(m, common.Hotkeys.OpenAskBar[0])
 	press(m, common.Hotkeys.AskClear[0])
 	typeInto(m, "group the logos")
-	assert.Contains(t, viewText(m), "⏵⏵ bypass", "bypass, Marmota's default")
-	press(m, common.Hotkeys.AskChoosePermissionMode[0])
-	assert.Contains(t, viewText(m), "⏵⏵ accept edits")
+	assert.Contains(t, viewText(m), "⏵⏵ bypass")
+	press(m, "shift+tab")
+	assert.Contains(t, viewText(m), "⏵⏵ bypass", "no key changes it")
 
 	press(m, "enter")
 
-	assert.Contains(t, startCommand(t, wez), " --permission-mode acceptEdits --effort medium -- 'group the logos")
-	m.sessions.composer.SetPermissionMode("")
-	m.ask.loaded = false
-	m.loadAskHistory()
-	assert.Equal(t, "acceptEdits", m.sessions.composer.PermissionMode(), "kept with the history, as the model is")
+	assert.Contains(t, startCommand(t, wez), " --dangerously-skip-permissions --effort medium -- 'group the logos")
 }
 
 // A finished session isn't listed, so when the folder's session has ended,
@@ -289,7 +288,7 @@ func TestTheQuestionIsKeptAndTheChoicesStartFromTheDefaults(t *testing.T) {
 	assert.Equal(t, "half written", again.sessions.composer.Value())
 	model, effort := again.sessions.composer.Choices()
 	assert.Equal(t, [2]string{"", "medium"}, [2]string{model, effort}, "the default model, medium")
-	assert.False(t, again.sessions.composer.StartsCodex(), "Claude Code")
+	assert.Equal(t, agent.First(), again.sessions.composer.Agent(), "the first agent")
 
 	press(again, common.Hotkeys.AskClear[0])
 	assert.Empty(t, again.sessions.composer.Value())
@@ -628,7 +627,7 @@ func TestShiftEnterInTheAskBoxStartsANewLine(t *testing.T) {
 func TestAWordPutInWholeIsWrittenInTheAskBoxNotTakenForTheKeyItNames(t *testing.T) {
 	m := defaultTestModel(t.TempDir())
 	m.openDockAsk("")
-	codex := m.sessions.composer.StartsCodex()
+	chosen := m.sessions.composer.Agent()
 
 	for _, w := range []string{"hit ", "enter", " tab", " esc", " ctrl+u", " up", " end"} {
 		TeaUpdate(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(w)})
@@ -636,7 +635,7 @@ func TestAWordPutInWholeIsWrittenInTheAskBoxNotTakenForTheKeyItNames(t *testing.
 
 	assert.Equal(t, "hit enter tab esc ctrl+u up end", m.sessions.composer.Value())
 	assert.Equal(t, dockAskFocus, m.focusPanel, "nothing was sent, and the box stays open")
-	assert.Equal(t, codex, m.sessions.composer.StartsCodex(), "the word tab doesn't change the agent")
+	assert.Equal(t, chosen, m.sessions.composer.Agent(), "the word tab doesn't change the agent")
 
 	// "home" is a key of the text field itself: written where the cursor
 	// is, it leaves the cursor there.

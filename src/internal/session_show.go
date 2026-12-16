@@ -12,7 +12,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 // sessionShowPercent is how much of the pane's height the session takes.
@@ -62,7 +62,7 @@ func sessionWindow(id string) (host, window, full string, err error) {
 		if err != nil {
 			return "", "", "", err
 		}
-		name := sessionhost.NameFor(sessionhost.CodexPrefix, s.ID)
+		name := agent.Codex.Window(s.ID)
 		for _, w := range windows {
 			if w.Name == name {
 				return "", w.ID, s.ID, nil

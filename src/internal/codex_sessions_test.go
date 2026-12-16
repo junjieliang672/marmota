@@ -18,6 +18,7 @@ import (
 	"github.com/junjieliang672/marmota/src/internal/common"
 	sessionsui "github.com/junjieliang672/marmota/src/internal/ui/sessions"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 )
@@ -88,7 +89,7 @@ func TestCodexSessionsJoinTheList(t *testing.T) {
 	}
 	now := time.Now()
 	codex := func(id, title string, status claudesession.Status) claudesession.Session {
-		return claudesession.Session{ID: id, Agent: claudesession.AgentCodex, Title: title, Cwd: dir, Live: true,
+		return claudesession.Session{ID: id, Agent: agent.Codex, Title: title, Cwd: dir, Live: true,
 			Status: status, StartedAt: now, LastActivity: now}
 	}
 	msg := claudeSessionsSnapshotMsg{folder: dir, panes: panes, panesListed: true, layoutGen: m.claude.layoutGen,
@@ -149,7 +150,7 @@ func TestTheAskBoxStartsACodexSession(t *testing.T) {
 	dir := m.getFocusedFilePanel().location
 	wez := newFakeWezterm(t, marmotaTab())
 	cx := newFakeCodex(t)
-	m.sessions.composer.SetStartsCodex(true)
+	m.sessions.composer.SetAgent(agent.Codex)
 	press(m, common.Hotkeys.OpenAskBar[0])
 	assert.Contains(t, viewText(m), "co default · medium", "no model in Codex's config; medium")
 	assert.Contains(t, askKeys(m), "ctrl+o model · ctrl+t effort")
@@ -163,7 +164,7 @@ func TestTheAskBoxStartsACodexSession(t *testing.T) {
 	for _, s := range m.ask.starts {
 		st = s
 	}
-	require.True(t, st.codex)
+	require.Equal(t, agent.Codex, st.agent)
 	pending := st.id
 	assert.Equal(t, pending, m.ask.folderSessions[dir])
 
@@ -173,8 +174,8 @@ func TestTheAskBoxStartsACodexSession(t *testing.T) {
 
 	// One that began before isn't it; the one that began since is.
 	m.claude.snapshot.Live = []claudesession.Session{
-		{ID: "older", Agent: claudesession.AgentCodex, Cwd: dir, Live: true, StartedAt: st.began.Add(-time.Hour)},
-		{ID: "t1", Agent: claudesession.AgentCodex, Title: "Group the logos", Cwd: dir, Live: true,
+		{ID: "older", Agent: agent.Codex, Cwd: dir, Live: true, StartedAt: st.began.Add(-time.Hour)},
+		{ID: "t1", Agent: agent.Codex, Title: "Group the logos", Cwd: dir, Live: true,
 			Status: claudesession.StatusWorking, StartedAt: st.began},
 	}
 	runCmd(t, m, m.applyAskStartTick(askStartTickMsg{id: pending}))
@@ -197,7 +198,7 @@ func TestACodexStartAsksToTrustItsFolderInItsRow(t *testing.T) {
 	ownAskHistory(t)
 	m := newClaudeTestModel(t)
 	wez := newFakeWezterm(t, marmotaTab())
-	m.sessions.composer.SetStartsCodex(true)
+	m.sessions.composer.SetAgent(agent.Codex)
 	ask(t, m, "group the logos")
 	require.Len(t, m.ask.starts, 1)
 	var st *askStart
@@ -210,7 +211,7 @@ func TestACodexStartAsksToTrustItsFolderInItsRow(t *testing.T) {
 	assert.Equal(t, managedAgentHiddenWorkspace, wez.panes[st.paneID].Workspace)
 	rows := m.dockSessions()
 	require.Len(t, rows, 1)
-	assert.True(t, rows[0].IsCodex())
+	assert.Equal(t, agent.Codex, rows[0].AgentID())
 	assert.Equal(t, sessionsui.NeedsYou, m.sessionState(rows[0]))
 	assert.Equal(t, "Trust this folder?", rows[0].PendingTool)
 	assert.Equal(t, "The new session in "+filepath.Base(m.getFocusedFilePanel().location)+
@@ -237,16 +238,18 @@ func TestTheAskBoxChoosesTheAgentOfANewSession(t *testing.T) {
 	press(m, common.Hotkeys.AskChooseModel[0])
 	typeInto(m, "group the logos")
 	press(m, "enter")
-	assert.False(t, m.sessions.composer.StartsCodex(), "the next new session is Claude Code's again")
-	model, effort := m.sessions.composer.CodexChoices()
-	assert.Equal(t, [2]string{"", ""}, [2]string{model, effort})
+	assert.Equal(t, agent.Claude, m.sessions.composer.Agent(), "the next new session is Claude Code's again")
+	m.sessions.composer.SetAgent(agent.Codex)
+	model, effort := m.sessions.composer.Choices()
+	assert.Equal(t, [2]string{"", "medium"}, [2]string{model, effort}, "Codex's choices went back too")
+	m.sessions.composer.SetAgent(agent.Claude)
 
 	d := dockTestModel(t)
 	toSessions(d)
 	press(d, common.Hotkeys.OpenAskBar[0])
 	require.False(t, d.sessions.list.NewSelected(), "writing to a running session")
 	press(d, "tab")
-	assert.False(t, d.sessions.composer.StartsCodex(), "its agent is its own")
+	assert.Equal(t, agent.Claude, d.sessions.composer.Agent(), "its agent is its own")
 	assert.NotContains(t, viewText(d), "tab Codex")
 	press(d, common.Hotkeys.AskChooseModel[0])
 	model, _ = d.sessions.composer.Choices()
@@ -254,24 +257,23 @@ func TestTheAskBoxChoosesTheAgentOfANewSession(t *testing.T) {
 	assert.Contains(t, viewText(d), "Claude Code would save a new model or effort as your", "said in the box")
 }
 
-// The model is a flag. An effort, or Codex reviewing the approval requests
-// (auto), goes with the question, sent through Codex's server once the
-// session is found: as flags, Codex would run the session on a server of
-// its own, out of Marmota's sight.
+// The model is a flag. An effort goes with the question, sent through
+// Codex's server once the session is found: as a flag, Codex would run the
+// session on a server of its own, out of Marmota's sight. It skips
+// approvals and the sandbox, as every session the Ask box starts does.
 func TestACodexStartGetsTheChosenModelAndEffort(t *testing.T) {
 	ownAskHistory(t)
 	m := newClaudeTestModel(t)
 	dir := m.getFocusedFilePanel().location
 	wez := newFakeWezterm(t, marmotaTab())
 	cx := newFakeCodex(t)
-	m.sessions.composer.SetStartsCodex(true)
-	m.sessions.composer.SetCodexChoices("gpt-6-luna", "max")
-	m.sessions.composer.SetPermissionMode("auto")
+	m.sessions.composer.SetAgent(agent.Codex)
+	m.sessions.composer.SetChoices("gpt-6-luna", "max")
 	ask(t, m, "group the logos")
 
 	command := startCommand(t, wez)
 	assert.True(t, strings.HasSuffix(command,
-		" -- codex --sandbox workspace-write --ask-for-approval on-request --model gpt-6-luna"), command)
+		" -- codex --dangerously-bypass-approvals-and-sandbox --model gpt-6-luna"), command)
 	require.Len(t, m.ask.starts, 1)
 	var st *askStart
 	for _, s := range m.ask.starts {
@@ -279,12 +281,12 @@ func TestACodexStartGetsTheChosenModelAndEffort(t *testing.T) {
 	}
 	require.Len(t, st.queued, 1, "the question waits for the session")
 
-	m.claude.snapshot.Live = []claudesession.Session{{ID: "t1", Agent: claudesession.AgentCodex, Cwd: dir,
+	m.claude.snapshot.Live = []claudesession.Session{{ID: "t1", Agent: agent.Codex, Cwd: dir,
 		Live: true, Status: claudesession.StatusIdle, StartedAt: st.began}}
 	runCmd(t, m, m.applyAskStartTick(askStartTickMsg{id: st.id}))
 	require.Len(t, cx.sent, 1)
 	assert.True(t, strings.HasPrefix(cx.sent[0], "t1: group the logos\n\n<marmota-context>"), cx.sent[0])
-	assert.Equal(t, []codexsession.TurnOptions{{Effort: "max", Reviewer: "auto_review"}}, cx.turns)
+	assert.Equal(t, []codexsession.TurnOptions{{Effort: "max"}}, cx.turns)
 }
 
 // The Ask box's bottom edge says which program, model and effort the next
@@ -294,9 +296,9 @@ func TestTheAskBoxSaysTheProgramAndModel(t *testing.T) {
 	m := newClaudeTestModel(t)
 	edge := func(s claudesession.Session) string { return m.dockAskEdge(s, 60) }
 	assert.Contains(t, edge(claudesession.Session{}), "cc default · medium", "a new session: the defaults")
-	m.sessions.composer.SetStartsCodex(true)
+	m.sessions.composer.SetAgent(agent.Codex)
 	assert.Contains(t, edge(claudesession.Session{}), "co default · medium")
-	codex := claudesession.Session{ID: "t1", Agent: claudesession.AgentCodex, Title: "fix", Live: true,
+	codex := claudesession.Session{ID: "t1", Agent: agent.Codex, Title: "fix", Live: true,
 		Model: "gpt-6.1-sol", Effort: "low"}
 	assert.Contains(t, edge(codex), "co gpt-6.1-sol · low")
 
@@ -317,11 +319,11 @@ func TestASecondCodexStartInAFolderWaits(t *testing.T) {
 	ownAskHistory(t)
 	m := newClaudeTestModel(t)
 	newFakeWezterm(t, marmotaTab())
-	m.sessions.composer.SetStartsCodex(true)
+	m.sessions.composer.SetAgent(agent.Codex)
 	ask(t, m, "first")
 	m.sessions.pendingSelect = "" // as when you chose another row since
 	m.sessions.list.SelectNew()
-	m.sessions.composer.SetStartsCodex(true)
+	m.sessions.composer.SetAgent(agent.Codex)
 	typeInto(m, "second")
 	press(m, "enter")
 	assert.Len(t, m.ask.starts, 1)
@@ -338,7 +340,7 @@ func TestSendingToACodexSessionGoesThroughCodex(t *testing.T) {
 		{PaneID: 10, TabID: 1, Size: weztermPaneSize{Cols: 100}},
 		{PaneID: 30, TabID: 1, TTYName: "/dev/ttys030", Size: weztermPaneSize{Cols: 99}},
 	}
-	m.claude.snapshot.Live = []claudesession.Session{{ID: "t1", Agent: claudesession.AgentCodex, Title: "fix sidebar",
+	m.claude.snapshot.Live = []claudesession.Session{{ID: "t1", Agent: agent.Codex, Title: "fix sidebar",
 		Live: true, Status: claudesession.StatusWorking, TTY: "/dev/ttys030", Cwd: dir, Model: "gpt-6.1-sol",
 		Effort: "low"}}
 
@@ -351,10 +353,10 @@ func TestSendingToACodexSessionGoesThroughCodex(t *testing.T) {
 	assert.Contains(t, askKeys(m), "ctrl+o model · ctrl+t effort", "which the keys change")
 
 	// A model and effort chosen for it go with the next message.
-	m.sessions.composer.SetCodexModels([]codexsession.Model{
+	m.sessions.composer.SetOffer(agent.Codex, codexOffer([]codexsession.Model{
 		{ID: "gpt-6.1-sol", Efforts: []string{"low", "medium", "high"}},
 		{ID: "gpt-6-luna", Efforts: []string{"low", "medium"}},
-	}, "gpt-6.1-sol")
+	}, "gpt-6.1-sol"))
 	press(m, common.Hotkeys.AskChooseModel[0])
 	press(m, common.Hotkeys.AskChooseModel[0])
 	press(m, common.Hotkeys.AskChooseEffort[0])
@@ -375,7 +377,7 @@ func TestSendingToACodexSessionGoesThroughCodex(t *testing.T) {
 func TestRenamingACodexSessionAsksCodex(t *testing.T) {
 	m := newClaudeTestModel(t)
 	cx := newFakeCodex(t)
-	m.claude.snapshot.Live = []claudesession.Session{{ID: "t1", Agent: claudesession.AgentCodex, Title: "old",
+	m.claude.snapshot.Live = []claudesession.Session{{ID: "t1", Agent: agent.Codex, Title: "old",
 		Live: true}}
 	runCmd(t, m, m.renameClaudeSession("t1", "Login fix"))
 	assert.Equal(t, []string{"t1: Login fix"}, cx.renamed)
@@ -470,7 +472,7 @@ func TestACodexForkIsKnownByItsPane(t *testing.T) {
 	utils.SetupDirectories(t, filepath.Join(dir, ".git"))
 	base := filepath.Base(dir)
 	now := time.Now()
-	orig := claudesession.Session{ID: "orig", Agent: claudesession.AgentCodex, Title: "Fix login", Cwd: dir,
+	orig := claudesession.Session{ID: "orig", Agent: agent.Codex, Title: "Fix login", Cwd: dir,
 		Live: true, Status: claudesession.StatusIdle, StartedAt: now.Add(-time.Hour), LastActivity: now}
 	m.claude.snapshot.Live = []claudesession.Session{orig}
 
@@ -549,7 +551,7 @@ func TestACodexSessionsDiffIsWhatItRecorded(t *testing.T) {
 		`"payload":{"type":"item_completed","item":{"type":"FileChange","changes":{"`+file+
 		`":{"type":"update","unified_diff":"@@ -1 +1 @@\n-hello\n+hello world\n"}}}}}`+"\n"), 0o600))
 
-	v := buildDiffView("", touchedSessionRef{id: "t1", transcript: rollout, title: "Edit a", codex: true}, file, 80)
+	v := buildDiffView("", touchedSessionRef{id: "t1", transcript: rollout, title: "Edit a", agent: agent.Codex}, file, 80)
 	header := strings.Join(v.header, "\n")
 	assert.Contains(t, header, "changed by Codex: 1 change, as they were made")
 	var body []string
@@ -559,13 +561,13 @@ func TestACodexSessionsDiffIsWhatItRecorded(t *testing.T) {
 	assert.Contains(t, strings.Join(body, "\n"), "hello world")
 	assert.Len(t, v.hunks, 1)
 
-	none := buildDiffView("", touchedSessionRef{transcript: rollout, codex: true}, filepath.Join(dir, "b.txt"), 80)
+	none := buildDiffView("", touchedSessionRef{transcript: rollout, agent: agent.Codex}, filepath.Join(dir, "b.txt"), 80)
 	assert.Contains(t, strings.Join(none.header, "\n"), "Codex recorded no change to this file.")
 }
 
 func TestCodexMentionsSayWhyNot(t *testing.T) {
 	m := newClaudeTestModel(t)
-	s := claudesession.Session{ID: "t1", Agent: claudesession.AgentCodex, Title: "x", Live: true}
+	s := claudesession.Session{ID: "t1", Agent: agent.Codex, Title: "x", Live: true}
 	m.mentionClaudeSession(s)
 	assert.Equal(t, "Codex sessions have no name other sessions can mention", m.claude.flash)
 }
@@ -578,7 +580,7 @@ func TestEqualsMovesACodexSessionHere(t *testing.T) {
 	here := m.getFocusedFilePanel().location
 	pane := weztermPane{PaneID: 31, TabID: 5, Title: "fix the login | web", TTYName: "/dev/ttys031"}
 	m.claude.panes = append(m.claude.panes, pane)
-	s := claudesession.Session{ID: "t1", Agent: claudesession.AgentCodex, Title: "fix the login", Cwd: "/w/web",
+	s := claudesession.Session{ID: "t1", Agent: agent.Codex, Title: "fix the login", Cwd: "/w/web",
 		Live: true, Status: claudesession.StatusWorking, TTY: pane.TTYName}
 	var moved []string
 	move := codexMove

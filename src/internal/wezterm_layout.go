@@ -15,6 +15,7 @@ import (
 	variable "github.com/junjieliang672/marmota/src/config"
 	"github.com/junjieliang672/marmota/src/internal/common"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 var execInShell = utils.ExecuteCommandInShell //nolint:gochecknoglobals // test seam for shell-backed layout commands
@@ -37,35 +38,36 @@ func inHiddenWorkspace(pane weztermPane) bool {
 	return pane.Workspace == managedAgentHiddenWorkspace || pane.Workspace == oldHiddenWorkspace
 }
 
-type managedAgentProvider string
-
-const (
-	managedAgentProviderUnknown managedAgentProvider = "unknown"
-	managedAgentProviderClaude  managedAgentProvider = "claude"
-	managedAgentProviderCodex   managedAgentProvider = "codex"
-)
-
 type managedAgentSession struct {
-	PaneID      int                  `json:"pane_id"`
-	Provider    managedAgentProvider `json:"provider"`
-	Cwd         string               `json:"cwd,omitempty"`
-	DisplayName string               `json:"display_name,omitempty"`
-	VisibleSlot int                  `json:"visible_slot,omitempty"`
+	PaneID int `json:"pane_id"`
+	// Provider is the agent the pane runs; "" while it isn't known.
+	Provider    agent.ID `json:"provider"`
+	Cwd         string   `json:"cwd,omitempty"`
+	DisplayName string   `json:"display_name,omitempty"`
+	VisibleSlot int      `json:"visible_slot,omitempty"`
 	// CodexSession is the Codex session in the pane, once known: Codex
 	// titles a fork's pane as the forked session's, so a title can't tell.
 	CodexSession string `json:"codex_session,omitempty"`
 	RunningTask  bool   `json:"-"`
 }
 
-func (s managedAgentSession) providerToken() string {
-	switch s.Provider {
-	case managedAgentProviderClaude:
-		return "c"
-	case managedAgentProviderCodex:
-		return "x"
-	case managedAgentProviderUnknown:
+// UnmarshalJSON reads a pane as saved, the agent named as a build from
+// before package agent named it too: "claude", "codex" or "unknown".
+func (s *managedAgentSession) UnmarshalJSON(data []byte) error {
+	type saved managedAgentSession
+	if err := json.Unmarshal(data, (*saved)(s)); err != nil {
+		return err
 	}
-	return "?"
+	switch string(s.Provider) { // the names saved, not agents
+	case "claude":
+		s.Provider = agent.Claude
+	case "codex":
+		s.Provider = agent.Codex
+	case "unknown":
+		s.Provider = ""
+	default: // an agent's ID, as saved since
+	}
+	return nil
 }
 
 type weztermPaneLayoutState struct {
@@ -105,7 +107,7 @@ type weztermManagedLayoutPlan struct {
 
 // launchManagedSessionInWeztermAt starts an agent pane whose working folder is
 // cwd instead of the focused panel's folder.
-func (m *model) launchManagedSessionInWeztermAt(cwd string, command string, provider managedAgentProvider,
+func (m *model) launchManagedSessionInWeztermAt(cwd string, command string, provider agent.ID,
 	successMessage string,
 ) (string, error) {
 	marmotaPaneID, err := currentWeztermPaneID()
@@ -116,7 +118,7 @@ func (m *model) launchManagedSessionInWeztermAt(cwd string, command string, prov
 }
 
 func (m *model) launchManagedSessionInWeztermForPaneAt(marmotaPaneID int, focusPanelDir string, command string,
-	provider managedAgentProvider, successMessage string,
+	provider agent.ID, successMessage string,
 ) (string, error) {
 	state, err := loadWeztermPaneLayoutState(marmotaPaneID)
 	if err != nil {
@@ -186,7 +188,7 @@ func (m *model) launchManagedSessionInWeztermForPaneAt(marmotaPaneID int, focusP
 // launchFirstManagedSessionInWezterm splits Marmota's pane for a new agent
 // when no agent is beside Marmota. Parked sessions in keep stay parked.
 func (m *model) launchFirstManagedSessionInWezterm(focusPanelDir string, marmotaPaneID int,
-	command string, provider managedAgentProvider, successMessage string, keep []managedAgentSession,
+	command string, provider agent.ID, successMessage string, keep []managedAgentSession,
 ) (string, error) {
 	tabPanes, err := listWeztermTabPanes(focusPanelDir, marmotaPaneID)
 	if err != nil {
@@ -385,12 +387,12 @@ func getWeztermPaneText(cwd string, paneID int) (string, error) {
 	return output, nil
 }
 
-func managedAgentSessionRunningTask(cwd string, pane weztermPane, provider managedAgentProvider) bool {
+func managedAgentSessionRunningTask(cwd string, pane weztermPane, provider agent.ID) bool {
 	if weztermTitleShowsRunningTask(pane.Title) {
 		return true
 	}
 
-	if provider != managedAgentProviderCodex {
+	if provider != agent.Codex {
 		return false
 	}
 
@@ -404,28 +406,28 @@ func managedAgentSessionRunningTask(cwd string, pane weztermPane, provider manag
 func inferManagedAgentProvider(
 	cwd string,
 	pane weztermPane,
-	currentProvider managedAgentProvider,
-) managedAgentProvider {
-	if currentProvider != managedAgentProviderUnknown {
+	currentProvider agent.ID,
+) agent.ID {
+	if currentProvider != "" {
 		return currentProvider
 	}
 
 	if claudePaneTitleLooksLikeClaude(pane.Title) {
-		return managedAgentProviderClaude
+		return agent.Claude
 	}
 
 	text, err := getWeztermPaneText(cwd, pane.PaneID)
 	if err != nil {
-		return managedAgentProviderUnknown
+		return ""
 	}
 
 	switch {
 	case codexPaneTextLooksLikeCodex(text):
-		return managedAgentProviderCodex
+		return agent.Codex
 	case claudePaneTextLooksLikeClaude(text):
-		return managedAgentProviderClaude
+		return agent.Claude
 	default:
-		return managedAgentProviderUnknown
+		return ""
 	}
 }
 

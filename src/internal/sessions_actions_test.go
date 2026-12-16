@@ -16,6 +16,7 @@ import (
 	"github.com/junjieliang672/marmota/src/internal/common"
 	"github.com/junjieliang672/marmota/src/internal/ui/notify"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -77,7 +78,7 @@ func TestEnterInTheSessionsBoxBringsTheSessionBesideMarmota(t *testing.T) {
 	m := dockTestModel(t)
 	require.NoError(t, saveWeztermPaneLayoutState(10, weztermPaneLayoutState{
 		FixedMarmotaCols: 74,
-		Sessions:         []managedAgentSession{{PaneID: 20, Provider: managedAgentProviderClaude, VisibleSlot: 1}},
+		Sessions:         []managedAgentSession{{PaneID: 20, Provider: agent.Claude, VisibleSlot: 1}},
 	}))
 	wez := newFakeWezterm(t, tabPanes()...)
 	toSessions(m)

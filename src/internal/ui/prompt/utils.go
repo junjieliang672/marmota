@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/junjieliang672/marmota/src/internal/common"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 func getPromptAction(shellMode bool, value string, cwdLocation string) (common.ModelAction, error) {
@@ -26,32 +27,35 @@ func getPromptAction(shellMode bool, value string, cwdLocation string) (common.M
 		}
 	}
 
-	switch promptArgs[0] {
-	case ClaudeCommand:
-		switch {
-		case len(promptArgs) == 1:
-			return common.ClaudeAction{}, nil
-		case len(promptArgs) == 2 && promptArgs[1] == ClaudeRemoteControlArg:
-			return common.ClaudeAction{RemoteControl: true}, nil
-		default:
-			return noAction, invalidCmdError{
-				uiMsg: "claude command accepts only 'rc'; usage: claude [rc]",
-			}
-		}
-
-	case CodexCommand:
-		if len(promptArgs) != 1 {
-			return noAction, invalidCmdError{
-				uiMsg: "codex command accepts no arguments; usage: codex",
-			}
-		}
-		return common.CodexAction{}, nil
-
-	default:
+	id, ok := agent.ByCommand(promptArgs[0])
+	if !ok {
 		return noAction, invalidCmdError{
-			uiMsg: "Invalid Marmota command : " + promptArgs[0] + " (use claude or codex)",
+			uiMsg: "Invalid Marmota command : " + promptArgs[0] + " (use " + agentCommands() + ")",
 		}
 	}
+	switch {
+	case len(promptArgs) == 1:
+		return common.AgentAction{Agent: id}, nil
+	case len(promptArgs) == 2 && promptArgs[1] == ClaudeRemoteControlArg && id == agent.Claude:
+		return common.AgentAction{Agent: id, RemoteControl: true}, nil
+	case id == agent.Claude:
+		return noAction, invalidCmdError{
+			uiMsg: "claude command accepts only 'rc'; usage: claude [rc]",
+		}
+	default:
+		return noAction, invalidCmdError{
+			uiMsg: id.Command() + " command accepts no arguments; usage: " + id.Command(),
+		}
+	}
+}
+
+// agentCommands are the commands that open an agent: "claude, codex".
+func agentCommands() string {
+	words := make([]string, 0, len(agent.IDs()))
+	for _, id := range agent.IDs() {
+		words = append(words, id.Command())
+	}
+	return strings.Join(words, ", ")
 }
 
 // Only allocates memory proportional to first token's size

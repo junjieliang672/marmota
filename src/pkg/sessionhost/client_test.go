@@ -14,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 // localClient connects to a tmux server of the test's own, with a home of
@@ -185,7 +187,7 @@ func TestAWindowIsStartedReadAndTypedInto(t *testing.T) {
 	c := localClient(t)
 	dir := t.TempDir()
 	// A stand-in for an agent: sets its title, reads a line, answers it.
-	w, err := c.Start(NameFor(ClaudePrefix, "abc"), dir,
+	w, err := c.Start(agent.Claude.Window("abc"), dir,
 		`printf '\033]2;✳ eval sweep\007'; echo "ready in $(pwd)"; read l; echo "got: $l"; sleep 30`)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(w.PaneID, "%"))
@@ -203,7 +205,7 @@ func TestAWindowIsStartedReadAndTypedInto(t *testing.T) {
 	assert.Equal(t, w.TTY, windows[0].TTY)
 	prefix, id, ok := SessionOf(windows[0].Name)
 	assert.True(t, ok)
-	assert.Equal(t, ClaudePrefix, prefix)
+	assert.Equal(t, agent.Claude, prefix)
 	assert.Equal(t, "abc", id)
 
 	require.NoError(t, c.Paste(w.PaneID, "hello 'there'"))
@@ -221,7 +223,7 @@ func TestAWindowIsStartedReadAndTypedInto(t *testing.T) {
 
 func TestAWindowSurvivesItsConnection(t *testing.T) {
 	c := localClient(t)
-	_, err := c.Start(NameFor(CodexPrefix, "x1"), t.TempDir(), "sleep 30")
+	_, err := c.Start(agent.Codex.Window("x1"), t.TempDir(), "sleep 30")
 	require.NoError(t, err)
 	c.Close()
 	<-c.Done()
@@ -247,7 +249,7 @@ func TestAFolderUnderHomeIsThatComputersHome(t *testing.T) {
 	c := localClient(t)
 	home := os.Getenv("HOME")
 	require.NoError(t, os.Mkdir(home+"/proj", 0o755))
-	w, err := c.Start(NameFor(ClaudePrefix, "h"), "~/proj", "pwd; sleep 30")
+	w, err := c.Start(agent.Claude.Window("h"), "~/proj", "pwd; sleep 30")
 	require.NoError(t, err)
 	waitFor(t, "pwd", func() bool {
 		screen, _ := c.Capture(w.PaneID)
@@ -259,7 +261,7 @@ func TestBytesReachTheProgramAsTheyAre(t *testing.T) {
 	c := localClient(t)
 	out := t.TempDir() + "/got"
 	// raw mode, so the terminal hands over every byte unchanged
-	w, err := c.Start(NameFor(ClaudePrefix, "raw"), t.TempDir(),
+	w, err := c.Start(agent.Claude.Window("raw"), t.TempDir(),
 		"stty raw -echo; head -c 32 > "+out+"; sleep 30")
 	require.NoError(t, err)
 	time.Sleep(300 * time.Millisecond)
@@ -277,7 +279,7 @@ func TestTextIsTypedNotPasted(t *testing.T) {
 	c := localClient(t)
 	out := t.TempDir() + "/got"
 	// It asks for bracketed paste, as Claude Code does, and reads raw.
-	w, err := c.Start(NameFor(ClaudePrefix, "typed"), t.TempDir(),
+	w, err := c.Start(agent.Claude.Window("typed"), t.TempDir(),
 		`printf '\033[?2004h'; stty raw -echo; head -c 11 > `+out+"; sleep 30")
 	require.NoError(t, err)
 	time.Sleep(300 * time.Millisecond)
@@ -294,7 +296,7 @@ func TestTextIsTypedNotPasted(t *testing.T) {
 
 func TestAPaneNeverStaysInCopyMode(t *testing.T) {
 	c := localClient(t)
-	w, err := c.Start(NameFor(ClaudePrefix, "cm"), t.TempDir(),
+	w, err := c.Start(agent.Claude.Window("cm"), t.TempDir(),
 		`for i in $(seq 1 100); do echo "row $i"; done; read l; echo "got: $l"; sleep 30`)
 	require.NoError(t, err)
 	waitFor(t, "the rows", func() bool {
@@ -325,7 +327,7 @@ func TestCtrlGKeepsTheCursorAndTheScreenForTheEditor(t *testing.T) {
 	out := t.TempDir() + "/got"
 	// A prompt of two rows, the cursor left four columns into the second,
 	// and whatever is typed next written to a file.
-	w, err := c.Start(NameFor(ClaudePrefix, "ctrlg"), t.TempDir(),
+	w, err := c.Start(agent.Claude.Window("ctrlg"), t.TempDir(),
 		`printf '> first row\n  second row\r\033[4C'; stty raw -echo; head -c 1 > `+out+"; sleep 30")
 	require.NoError(t, err)
 	waitFor(t, "the prompt", func() bool {

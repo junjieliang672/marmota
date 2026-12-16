@@ -25,19 +25,12 @@ func (m *model) startingSession(st *askStart) (claudesession.Session, bool) {
 	if st == nil || st.listed || st.paneID == 0 {
 		return claudesession.Session{}, false
 	}
-	if st.codex && !st.resumed {
-		if _, found := m.findCodexStart(st); found {
-			return claudesession.Session{}, false
-		}
-	} else if s, ok := m.claude.snapshot.Find(st.id); ok && s.Live {
+	if _, found := driverOf(st.agent).findStart(m, st); found {
 		return claudesession.Session{}, false
 	}
 	s := claudesession.Session{
-		ID: st.id, Title: st.title, LastPrompt: st.title, Cwd: st.folder, Live: true,
+		ID: st.id, Agent: st.agent, Title: st.title, LastPrompt: st.title, Cwd: st.folder, Live: true,
 		Status: claudesession.StatusWorking, PendingTool: "starting", StartedAt: st.began,
-	}
-	if st.codex {
-		s.Agent = claudesession.AgentCodex
 	}
 	if st.asks != "" {
 		s.Status, s.PendingTool = claudesession.StatusWaiting, st.asks

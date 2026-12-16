@@ -22,6 +22,7 @@ import (
 	variable "github.com/junjieliang672/marmota/src/config"
 	"github.com/junjieliang672/marmota/src/internal/common"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
@@ -300,7 +301,7 @@ func (m *model) applyClaudeSessionsSnapshot(msg claudeSessionsSnapshotMsg) tea.C
 		m.settleTmuxShown()
 		m.dropSessionsOutsideMarmota()
 	}
-	askBarTarget, started := m.settleCodexStarts(askBarTarget)
+	askBarTarget, started := m.settleNamedStarts(askBarTarget)
 	m.settleStoppedClaudeSessions(true)
 	m.titleNewClaudeSessions()
 	if msg.snapshot.LiveErr != nil {
@@ -385,7 +386,7 @@ func (m *model) recomputeClaudeUnread() {
 func (m *model) titleNewClaudeSessions() {
 	for i := range m.claude.snapshot.Live {
 		s := &m.claude.snapshot.Live[i]
-		if strings.TrimSpace(s.Title) != "" || s.IsCodex() {
+		if strings.TrimSpace(s.Title) != "" || s.AgentID() != agent.Claude { // Claude Code's pane titles
 			continue
 		}
 		if pane, ok := m.weztermPaneForSession(*s); ok {
@@ -502,9 +503,11 @@ func (m *model) openClaudeSession(id string) {
 // or a new pane resuming it, in bypass mode, when it has ended. With focus
 // the keyboard moves into it as well.
 func (m *model) jumpToClaudeSession(s claudesession.Session, focus bool) (string, error) {
-	if s.IsCodex() {
-		return m.jumpToCodexSession(s, focus)
-	}
+	return driverFor(s).show(m, s, focus)
+}
+
+// showClaudeCodeSession shows a Claude Code session beside Marmota.
+func (m *model) showClaudeCodeSession(s claudesession.Session, focus bool) (string, error) {
 	title := s.DisplayTitle()
 	if s.Live {
 		if pane, ok := m.weztermPaneForSession(s); ok {
@@ -614,10 +617,7 @@ func (m *model) isManagedAgentPane(paneID int) bool {
 func (m *model) adoptAgentPane(marmotaPaneID int, pane weztermPane) {
 	state := m.managedWeztermState
 	cwd := weztermPaneCwdPath(pane.Cwd)
-	provider := inferManagedAgentProvider(cwd, pane, managedAgentProviderUnknown)
-	if provider == managedAgentProviderUnknown {
-		provider = managedAgentProviderClaude
-	}
+	provider := inferManagedAgentProvider(cwd, pane, "").Or()
 	state.Sessions = append(state.Sessions, managedAgentSession{
 		PaneID:      pane.PaneID,
 		Provider:    provider,
@@ -682,7 +682,7 @@ func (m *model) sendSelectionToAgent() {
 	session, pane, ok := m.visibleClaudeSessionPane()
 	if !ok {
 		m.flashClaude("No session next to Marmota. Pick one with " +
-			firstKey(common.Hotkeys.JumpToUnreadSession) + " then enter, or start one with >claude or >codex")
+			firstKey(common.Hotkeys.JumpToUnreadSession) + " then enter, or start one with " + agentCommandsText(">"))
 		return
 	}
 	if session.Host != "" {
@@ -761,17 +761,13 @@ func (m *model) moveClaudeSessionTo(s claudesession.Session) tea.Cmd {
 	m.flashClaude("Moving " + title + " to " + tildePath(folder) + "…")
 	msg := claudeMovedMsg{title: title, folder: folder, paneID: pane.PaneID,
 		queued: s.Status == claudesession.StatusWorking}
-	if s.IsCodex() {
-		// Its pane's title names the folder it leaves until Codex sets it
-		// again: the pane is known by the session from here on.
-		m.recordCodexPane(s.ID, pane.PaneID)
-		home := codexHome()
-		msg.codexID = s.ID
-		return func() tea.Msg {
-			msg.err = codexMove(home, msg.codexID, folder)
-			return msg
-		}
-	}
+	return driverFor(s).move(m, s, msg)
+}
+
+// moveClaudeCodeSession moves a Claude Code session by its own /cd, typed
+// into its prompt.
+func moveClaudeCodeSession(msg claudeMovedMsg) tea.Cmd {
+	folder := msg.folder
 	return func() tea.Msg {
 		// /cd takes the rest of the line as the path, spaces and all.
 		box, err := sendToClaudePrompt(msg.paneID, "/cd "+folder)

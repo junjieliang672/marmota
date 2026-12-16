@@ -15,6 +15,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -26,13 +27,11 @@ const NewSessionRow = "new"
 // terminal pane micro runs fzf in draws those, and neither 24-bit colors
 // nor dim text (measured on micro 2.0.15).
 const (
-	rowReset  = "\x1b[0m"
-	rowBold   = "\x1b[1m"
-	rowDim    = "\x1b[38;5;245m" // grey
-	rowClaude = "\x1b[38;5;209m" // Claude Code: its orange
-	rowCodex  = "\x1b[38;5;44m"  // Codex: teal
-	rowWorks  = "\x1b[38;5;114m" // working: green
-	rowNeeds  = "\x1b[38;5;203m" // needs you: red
+	rowReset = "\x1b[0m"
+	rowBold  = "\x1b[1m"
+	rowDim   = "\x1b[38;5;245m" // grey; an agent's is agent.Info's RowColor
+	rowWorks = "\x1b[38;5;114m" // working: green
+	rowNeeds = "\x1b[38;5;203m" // needs you: red
 )
 
 const (
@@ -43,11 +42,9 @@ const (
 
 // rowAgent is who runs a session, as a row shows it: a mark and the name,
 // in the agent's color.
-func rowAgent(agent string) string {
-	if agent == AgentCodex {
-		return rowCodex + rowPad("◆ Codex", rowAgentWidth) + rowReset
-	}
-	return rowClaude + rowPad("✳ Claude Code", rowAgentWidth) + rowReset
+func rowAgent(id string) string {
+	a := agent.Get(agent.ID(id))
+	return a.RowColor + rowPad(a.Mark+" "+a.Name, rowAgentWidth) + rowReset
 }
 
 // rowStatus is what a session does, as a row shows it.
@@ -82,10 +79,10 @@ func rowField(text string) string {
 func WriteSessionRows(w io.Writer, sessions []ListedSession, newIn string) error {
 	if newIn != "" {
 		folder := filepath.Base(newIn)
-		for _, agent := range []string{AgentClaudeCode, AgentCodex} {
-			show := rowAgent(agent) + "  " + rowBold + "+ New session" + rowReset + " in " + folder +
+		for _, id := range agent.IDs() {
+			show := rowAgent(string(id)) + "  " + rowBold + "+ New session" + rowReset + " in " + folder +
 				"  " + rowDim + tildePath(newIn) + rowReset
-			if _, err := fmt.Fprintf(w, "%s\t%s\there\tnew · %s\t%s\n", NewSessionRow, agent, rowField(folder), show); err != nil {
+			if _, err := fmt.Fprintf(w, "%s\t%s\there\tnew · %s\t%s\n", NewSessionRow, id, rowField(folder), show); err != nil {
 				return err
 			}
 		}

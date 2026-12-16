@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	variable "github.com/junjieliang672/marmota/src/config"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
 )
@@ -84,8 +85,8 @@ func TestMarmotaDoesntListTemporarySessions(t *testing.T) {
 		},
 		starting: []claudesession.Session{{ID: "temp-starting", Live: true}},
 		codex: []claudesession.Session{
-			{ID: "temp-codex", Agent: claudesession.AgentCodex, Live: true, Status: claudesession.StatusWorking},
-			{ID: "codex", Agent: claudesession.AgentCodex, Live: true, Status: claudesession.StatusWorking},
+			{ID: "temp-codex", Agent: agent.Codex, Live: true, Status: claudesession.StatusWorking},
+			{ID: "codex", Agent: agent.Codex, Live: true, Status: claudesession.StatusWorking},
 		},
 		layoutGen: m.claude.layoutGen,
 	})
@@ -154,7 +155,7 @@ func TestATemporaryCodexSessionIsNeverListed(t *testing.T) {
 	// server, and its id isn't on the record yet.
 	c, err := localTmux()
 	require.NoError(t, err)
-	w, err := c.Start(sessionhost.NameFor(sessionhost.CodexPrefix, temporaryWindow+"abc"), folder, "sleep 60")
+	w, err := c.Start(agent.Codex.Window(temporaryWindow+"abc"), folder, "sleep 60")
 	require.NoError(t, err)
 	var panes []weztermPane
 	require.Eventually(t, func() bool { // its program is in the folder a moment after the window opens
@@ -162,10 +163,10 @@ func TestATemporaryCodexSessionIsNeverListed(t *testing.T) {
 		return err == nil && len(panes) == 1 && sameDir(panes[0].Cwd, folder)
 	}, 5*time.Second, 50*time.Millisecond)
 	m.claude.panes = panes
-	fresh := claudesession.Session{ID: "0199fresh", Agent: claudesession.AgentCodex, Live: true, Cwd: folder,
+	fresh := claudesession.Session{ID: "0199fresh", Agent: agent.Codex, Live: true, Cwd: folder,
 		Status: claudesession.StatusIdle, StartedAt: time.Now()}
 	known := codex.sessions[0]
-	elsewhere := claudesession.Session{ID: "0199else", Agent: claudesession.AgentCodex, Live: true, Cwd: t.TempDir()}
+	elsewhere := claudesession.Session{ID: "0199else", Agent: agent.Codex, Live: true, Cwd: t.TempDir()}
 
 	kept := m.withoutTemporaryCodex([]claudesession.Session{known, fresh, elsewhere})
 	assert.Equal(t, []string{"0199known", "0199else"}, sessionIDs(kept), "the one that shows in its folder isn't listed")
@@ -176,7 +177,7 @@ func TestATemporaryCodexSessionIsNeverListed(t *testing.T) {
 		time.Sleep(150 * time.Millisecond)
 		codex.mu.Lock()
 		defer codex.mu.Unlock()
-		codex.sessions = append(codex.sessions, claudesession.Session{ID: "0199temp", Agent: claudesession.AgentCodex,
+		codex.sessions = append(codex.sessions, claudesession.Session{ID: "0199temp", Agent: agent.Codex,
 			Live: true, Status: claudesession.StatusIdle, Cwd: folder, StartedAt: time.Now()})
 	}()
 	started, err := SessionStart(SessionStartOptions{Agent: "co", Cwd: folder, Prompt: "hi", Temporary: true, Owner: owner})
@@ -222,7 +223,7 @@ func TestShowOpensASessionsWindowUnderThePane(t *testing.T) {
 	ownTmux(t)
 	m := newClaudeTestModel(t) // WEZTERM_PANE is 10
 	wez := newFakeWezterm(t, marmotaTab())
-	paneID, err := m.launchParkedAgent(t.TempDir(), "echo claude; sleep 60", managedAgentProviderClaude, "abcd1234-ef")
+	paneID, err := m.launchParkedAgent(t.TempDir(), "echo claude; sleep 60", agent.Claude, "abcd1234-ef")
 	require.NoError(t, err)
 	ref, _ := tmuxPanes.ref(paneID)
 

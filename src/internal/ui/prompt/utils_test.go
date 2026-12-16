@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/junjieliang672/marmota/src/internal/common"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 func TestModel_getPromptAction(t *testing.T) {
@@ -53,19 +54,19 @@ func TestModel_getPromptAction(t *testing.T) {
 			shellMode:      false,
 			expectecAction: common.NoAction{},
 			expectedErr:    true,
-			expectedErrMsg: "Invalid Marmota command : abcd (use claude or codex)",
+			expectedErrMsg: "Invalid Marmota command : abcd (use claude, codex)",
 		},
 		{
 			name:           "Correct codex command",
-			text:           CodexCommand,
+			text:           "codex",
 			shellMode:      false,
-			expectecAction: common.CodexAction{},
+			expectecAction: common.AgentAction{Agent: agent.Codex},
 			expectedErr:    false,
 			expectedErrMsg: "",
 		},
 		{
 			name:           "codex with arguments",
-			text:           CodexCommand + " xyz",
+			text:           "codex xyz",
 			shellMode:      false,
 			expectecAction: common.NoAction{},
 			expectedErr:    true,
@@ -77,7 +78,7 @@ func TestModel_getPromptAction(t *testing.T) {
 			shellMode:      false,
 			expectecAction: common.NoAction{},
 			expectedErr:    true,
-			expectedErrMsg: "Invalid Marmota command : cd (use claude or codex)",
+			expectedErrMsg: "Invalid Marmota command : cd (use claude, codex)",
 		},
 	}
 

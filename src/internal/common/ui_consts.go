@@ -6,10 +6,6 @@ import "time"
 // fixed rather than themed so agent activity reads the same in every theme.
 const ClaudeAgentColor = "#f0a07a"
 
-// CodexAgentColor marks a Codex session, as ClaudeAgentColor marks Claude
-// Code's: its cc or co tag, and its name in the go to list.
-const CodexAgentColor = "#7aa2f7"
-
 // ClaudeNeedsYouColor marks a session that needs you (the ⚑ glyph); git's
 // letter for a changed file uses it too.
 const ClaudeNeedsYouColor = "#f9e2af"

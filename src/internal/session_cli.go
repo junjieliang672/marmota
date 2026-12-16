@@ -19,6 +19,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
@@ -27,7 +28,8 @@ import (
 
 // SessionStartOptions are what `y session start` takes.
 type SessionStartOptions struct {
-	// Agent is who runs it: "" or "cc" Claude Code, "co" Codex.
+	// Agent is who runs it, as agent.Parse takes it: "" or "cc" Claude
+	// Code, "co" Codex.
 	Agent string
 	// On is how to reach the computer, "ssh me@host"; "" for this one.
 	On     string
@@ -59,16 +61,16 @@ type StartedSession struct {
 // another computer runs with Remote Control, so the Claude app has it too.
 // With Agent "co" it starts a Codex session, on this computer.
 func SessionStart(o SessionStartOptions) (StartedSession, error) {
-	codex, err := isCodexAgent(o.Agent)
+	who, err := agent.Parse(o.Agent)
 	if err != nil {
-		return StartedSession{}, err
+		return StartedSession{}, fmt.Errorf("--agent: %w", err)
 	}
 	if o.Temporary && strings.TrimSpace(o.On) != "" {
 		return StartedSession{}, errors.New("a temporary session starts on this computer only: leave --on out")
 	}
-	if codex {
+	if who == agent.Codex {
 		started, err := sessionStartCodex(o)
-		started.Agent = AgentCodex
+		started.Agent = string(agent.Codex)
 		return started, err
 	}
 	host := ""
@@ -104,11 +106,11 @@ func SessionStart(o SessionStartOptions) (StartedSession, error) {
 		}
 		command = closesWith(o.Owner) + command
 	}
-	w, err := c.Start(sessionhost.NameFor(sessionhost.ClaudePrefix, id), cwd, command)
+	w, err := c.Start(agent.Claude.Window(id), cwd, command)
 	if err != nil {
 		return StartedSession{}, err
 	}
-	return StartedSession{ID: id, Agent: AgentClaudeCode, Host: host, Cwd: cwd, Window: w.Name}, nil
+	return StartedSession{ID: id, Agent: string(agent.Claude), Host: host, Cwd: cwd, Window: w.Name}, nil
 }
 
 // remoteFolder is where a session starts: here the current folder when none
@@ -162,8 +164,8 @@ func SessionList(local bool) ([]ListedSession, map[string]error) {
 		if s.Status == claudesession.StatusWaiting {
 			waiting = firstNonEmpty(s.PendingTool, s.WaitingFor)
 		}
-		if waiting == "" && s.IsCodex() && s.Status == claudesession.StatusWaiting {
-			waiting = codexNeedsYou
+		if waiting == "" && s.Status == claudesession.StatusWaiting {
+			waiting = codexNeedsYou // all an agent's server may say of it
 		}
 		out = append(out, ListedSession{ID: s.ID, Agent: agentOf(s), Host: s.Host, Status: string(s.Status),
 			Title: s.DisplayTitle(), Cwd: s.Cwd, Waiting: waiting})
@@ -213,7 +215,7 @@ func localTmuxSessions(tracker *claudesession.Tracker) []claudesession.Session {
 	for _, w := range windows {
 		prefix, id, _ := sessionhost.SessionOf(w.Name)
 		s, ok := byID[id]
-		if prefix != sessionhost.ClaudePrefix || !ok {
+		if prefix != agent.Claude || !ok {
 			continue
 		}
 		if path := claudesession.FindTranscript(claudeProjectsDir(), s.Cwd, s.ID); path != "" {
@@ -255,7 +257,7 @@ func findTmuxSession(id string) (host string, pane int, err error) {
 		for _, w := range windows {
 			// A Codex session's prompt isn't typed into: its server takes
 			// what is sent (see codexSessionByID).
-			if prefix, wid, _ := sessionhost.SessionOf(w.Name); prefix == sessionhost.ClaudePrefix &&
+			if prefix, wid, _ := sessionhost.SessionOf(w.Name); prefix == agent.Claude &&
 				strings.HasPrefix(wid, id) {
 				return name, tmuxPaneOf(name, w).PaneID, nil
 			}
@@ -555,7 +557,7 @@ func adoptSession(c *sessionhost.Client, s claudesession.Session) error {
 	if cwd == "" {
 		cwd = "~"
 	}
-	if _, err := c.Start(sessionhost.NameFor(sessionhost.ClaudePrefix, s.ID), cwd, movedSessionCommand(s)); err != nil {
+	if _, err := c.Start(agent.Claude.Window(s.ID), cwd, movedSessionCommand(s)); err != nil {
 		return fmt.Errorf("stopped, but couldn't resume it in Marmota's tmux: %w", err)
 	}
 	return nil

@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 // fzf starts each color code with an empty parameter, which micro's
@@ -48,9 +50,9 @@ func TestAColorCodeCutByAReadIsFinishedByTheNext(t *testing.T) {
 func TestThePickersRowsTellClaudeCodeFromCodex(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, WriteSessionRows(&out, []ListedSession{
-		{ID: "a1", Agent: AgentClaudeCode, Status: "working", Title: "Fix the  login\tbug", Cwd: "/w/repo"},
-		{ID: "b2", Agent: AgentCodex, Status: "waiting", Title: "给登录页写文档，要覆盖所有的错误提示和重试流程以及超时的处理方式", Cwd: "/w/docs"},
-		{ID: "c3", Agent: AgentClaudeCode, Host: "kingjj-air", Status: "idle", Title: "nova", Cwd: "/Users/kingjj/proj"},
+		{ID: "a1", Agent: "cc", Status: "working", Title: "Fix the  login\tbug", Cwd: "/w/repo"},
+		{ID: "b2", Agent: "co", Status: "waiting", Title: "给登录页写文档，要覆盖所有的错误提示和重试流程以及超时的处理方式", Cwd: "/w/docs"},
+		{ID: "c3", Agent: "cc", Host: "kingjj-air", Status: "idle", Title: "nova", Cwd: "/Users/kingjj/proj"},
 	}, "/w/repo"))
 	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
 	require.Len(t, lines, 5)
@@ -73,9 +75,10 @@ func TestThePickersRowsTellClaudeCodeFromCodex(t *testing.T) {
 		ansi.StringWidth(shown(3)[:strings.Index(shown(3), "docs")]))
 
 	// each agent in its color, and what a session does in its own
-	assert.Contains(t, fields(2)[4], rowClaude+"✳ Claude Code")
-	assert.Contains(t, fields(3)[4], rowCodex+"◆ Codex")
+	claude, codex := agent.Get(agent.Claude).RowColor, agent.Get(agent.Codex).RowColor
+	assert.Contains(t, fields(2)[4], claude+"✳ Claude Code")
+	assert.Contains(t, fields(3)[4], codex+"◆ Codex")
 	assert.Contains(t, fields(2)[4], rowWorks+"● working")
 	assert.Contains(t, fields(3)[4], rowNeeds+"! needs you")
-	assert.NotEqual(t, rowClaude, rowCodex)
+	assert.NotEqual(t, claude, codex)
 }

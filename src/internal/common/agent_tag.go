@@ -1,24 +1,21 @@
 package common
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
+)
 
 // AgentColor is the color of the program a session runs in: Claude Code's
-// orange, or Codex's blue.
-func AgentColor(codex bool) lipgloss.Color {
-	if codex {
-		return lipgloss.Color(CodexAgentColor)
-	}
-	return lipgloss.Color(ClaudeAgentColor)
+// orange, Codex's blue.
+func AgentColor(id agent.ID) lipgloss.Color {
+	return lipgloss.Color(agent.Get(id).Color)
 }
 
 // AgentTag names the program a session runs in, in its color on bg: cc for
 // Claude Code, co for Codex.
-func AgentTag(codex bool, bg lipgloss.TerminalColor) string {
-	tag := "cc"
-	if codex {
-		tag = "co"
-	}
-	return lipgloss.NewStyle().Foreground(AgentColor(codex)).Background(bg).Bold(true).Render(tag)
+func AgentTag(id agent.ID, bg lipgloss.TerminalColor) string {
+	return lipgloss.NewStyle().Foreground(AgentColor(id)).Background(bg).Bold(true).Render(string(id.Or()))
 }
 
 // RemoteControlMark marks a session you can follow and answer from the Claude

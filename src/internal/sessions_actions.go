@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/junjieliang672/marmota/src/internal/ui/notify"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
 
@@ -77,13 +78,13 @@ func (m *model) focusClaudeSession(s claudesession.Session) {
 // launchVisibleSession runs command in a new agent pane and shows it beside
 // Marmota; with focus the keyboard moves into it.
 func (m *model) launchVisibleSession(cwd, command, message string, focus bool, id string) (string, error) {
-	return m.launchVisibleAgent(cwd, command, managedAgentProviderClaude, message, focus, id)
+	return m.launchVisibleAgent(cwd, command, agent.Claude, message, focus, id)
 }
 
 // launchVisibleAgent starts an agent beside Marmota. When another agent
 // is shown there, the new one takes its place and the other is parked. id
 // is the session's, when known, to name its tmux window.
-func (m *model) launchVisibleAgent(cwd, command string, provider managedAgentProvider, message string,
+func (m *model) launchVisibleAgent(cwd, command string, provider agent.ID, message string,
 	focus bool, id string,
 ) (string, error) {
 	if m.tmuxSessionsOn() {
@@ -149,7 +150,7 @@ func (m *model) foregroundManagedPane(marmotaPaneID, paneID int) error {
 // launchParkedAgent starts an agent in a new pane in the hidden workspace,
 // where it works without taking the place of the agent beside Marmota;
 // the keyboard stays with Marmota. It returns the new pane.
-func (m *model) launchParkedAgent(cwd, command string, provider managedAgentProvider, id string) (int, error) {
+func (m *model) launchParkedAgent(cwd, command string, provider agent.ID, id string) (int, error) {
 	if m.tmuxSessionsOn() {
 		return m.startTmuxAgent(cwd, command, provider, id)
 	}
@@ -202,24 +203,19 @@ func (m *model) forkClaudeSession(s claudesession.Session) {
 		m.flashClaude("Forking makes a git worktree, and " + tildePath(dir) + " isn't in a git repository")
 		return
 	}
-	command := "claude --resume " + shellQuote(s.ID) + " --fork-session --worktree --dangerously-skip-permissions"
-	if s.RemoteControl {
-		command += " --remote-control"
-	}
-	provider := managedAgentProviderClaude
-	if s.IsCodex() {
-		command, provider = forkCodexCommand(s), managedAgentProviderCodex
-	}
-	message, err := m.launchVisibleAgent(dir, command, provider, "Forked "+s.DisplayTitle()+" into a new worktree",
-		true, "")
+	command, err := driverFor(s).forkCommand(s)
 	if err != nil {
-		slog.Error("Could not fork Claude session", "session", s.ID, "error", err)
 		m.flashClaude(err.Error())
 		return
 	}
-	if s.IsCodex() {
-		m.codex.forks = append(m.codex.forks, codexFork{parent: s.ID, paneID: m.lastLaunchedPaneID(), began: time.Now()})
+	message, err := m.launchVisibleAgent(dir, command, s.AgentID(), "Forked "+s.DisplayTitle()+" into a new worktree",
+		true, "")
+	if err != nil {
+		slog.Error("Could not fork the session", "session", s.ID, "error", err)
+		m.flashClaude(err.Error())
+		return
 	}
+	driverFor(s).forked(m, s, m.lastLaunchedPaneID())
 	m.flashClaude(message)
 }
 
@@ -248,7 +244,8 @@ func (m *model) renameClaudeSession(id, name string) tea.Cmd {
 	// The same name again is still a rename for a running session Claude
 	// Code registered under another one, as it does a resumed session: its
 	// own /rename registers the name, so @name reaches it.
-	registered := !s.Live || !s.Named || s.IsCodex() || s.App != nil || s.Name == "" || s.Name == name
+	registered := !s.Live || !s.Named || s.AgentID() != agent.Claude || s.App != nil || s.Name == "" ||
+		s.Name == name
 	if name == s.DisplayTitle() && registered {
 		return nil
 	}
@@ -256,18 +253,13 @@ func (m *model) renameClaudeSession(id, name string) tea.Cmd {
 		m.flashClaude(inTheClaudeApp)
 		return nil
 	}
-	if s.IsCodex() {
-		// Codex's server names it, as Codex's own rename does.
-		if name == "" {
-			m.flashClaude("Give it a name: Codex can't clear one")
-			return nil
-		}
-		m.setClaudeSessionTitle(id, name)
-		home := codexHome()
-		return func() tea.Msg {
-			return claudeRenamedMsg{id: id, name: name, err: codexRename(home, id, name), codex: true}
-		}
-	}
+	return driverFor(s).rename(m, s, name)
+}
+
+// renameClaudeCodeSession renames a Claude Code session: a running one by
+// its own /rename, typed into its prompt, else in its transcript.
+func (m *model) renameClaudeCodeSession(s claudesession.Session, name string) tea.Cmd {
+	id := s.ID
 	if name != "" && s.Live {
 		if pane, inPane := m.weztermPaneForSession(s); inPane {
 			// Renamed by its own /rename, so its pane shows the name at once.
@@ -285,11 +277,12 @@ func (m *model) renameClaudeSession(id, name string) tea.Cmd {
 }
 
 // claudeRenamedMsg reports a /rename typed into a running session, or a
-// name Codex's server was given.
+// name an agent's server was given (final: there is no other way to name
+// it).
 type claudeRenamedMsg struct {
 	id, name string
 	err      error
-	codex    bool
+	final    bool
 }
 
 func (m *model) applyClaudeRenamed(msg claudeRenamedMsg) {
@@ -297,8 +290,8 @@ func (m *model) applyClaudeRenamed(msg claudeRenamedMsg) {
 		m.flashClaude("Renamed to " + msg.name)
 		return
 	}
-	if msg.codex {
-		slog.Error("Could not rename the Codex session", "session", msg.id, "error", msg.err)
+	if msg.final {
+		slog.Error("Could not rename the session", "session", msg.id, "error", msg.err)
 		m.flashClaude("Couldn't rename: " + msg.err.Error())
 		return
 	}
@@ -381,17 +374,12 @@ func (m *model) stopPendingClaudeSession() {
 	title := s.DisplayTitle()
 	var err error
 	pane, inPane := m.weztermPaneForSession(s)
-	if s.IsCodex() && s.Status != claudesession.StatusIdle {
-		// Codex's server finishes a turn its window has left: stop it first.
-		if err := codexInterrupt(codexHome(), s.ID); err != nil {
-			slog.Error("Could not stop the Codex session's turn", "session", s.ID, "error", err)
-			m.flashClaude("Couldn't stop " + title + ": " + err.Error())
-			return
-		}
+	if err := driverFor(s).interrupt(s); err != nil {
+		slog.Error("Could not stop the session's turn", "session", s.ID, "error", err)
+		m.flashClaude("Couldn't stop " + title + ": " + err.Error())
+		return
 	}
 	switch {
-	case s.IsCodex() && !inPane:
-		// Its turn is stopped; with no window there is nothing else.
 	case inPane && isTmuxPane(pane.PaneID):
 		if m.isClaudeSessionVisible(s) {
 			// Its window would give its place to another session's.
@@ -413,22 +401,11 @@ func (m *model) stopPendingClaudeSession() {
 				}
 			}
 		}
-	case s.Background:
-		// `claude stop` takes the job's id, not its name.
-		target := s.JobID
-		if target == "" {
-			target = s.ID
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), claudeSendTextTimeout)
-		_, err = claudeSessionRunner(ctx, "claude", "stop", target)
-		cancel()
-	case s.PID > 0:
-		err = stopProcess(s.PID)
 	default:
-		err = errors.New("no way to reach it")
+		err = driverFor(s).stopWithoutPane(s)
 	}
 	if err != nil {
-		slog.Error("Could not stop Claude session", "session", s.ID, "error", err)
+		slog.Error("Could not stop the session", "session", s.ID, "error", err)
 		m.flashClaude("Couldn't stop " + title + ": " + err.Error())
 		return
 	}
@@ -436,12 +413,30 @@ func (m *model) stopPendingClaudeSession() {
 	m.flashClaude("Stopped " + title)
 }
 
+// stopClaudeCodeWithoutPane stops a Claude Code session no pane shows: a
+// background one through `claude stop`, else its process.
+func stopClaudeCodeWithoutPane(s claudesession.Session) error {
+	switch {
+	case s.Background:
+		// `claude stop` takes the job's id, not its name.
+		target := s.JobID
+		if target == "" {
+			target = s.ID
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), claudeSendTextTimeout)
+		defer cancel()
+		_, err := claudeSessionRunner(ctx, "claude", "stop", target)
+		return err
+	case s.PID > 0:
+		return stopProcess(s.PID)
+	default:
+		return errors.New("no way to reach it")
+	}
+}
+
 // stopSessionText says what stopping a session does.
 func stopSessionText(s claudesession.Session) string {
-	if s.IsCodex() {
-		return "Codex stops and its pane closes. The conversation is kept: open it again later to resume it."
-	}
-	return "Claude stops and its pane closes. The conversation is kept: open it again later to resume it."
+	return s.AgentID().Name() + " stops and its pane closes. The conversation is kept: open it again later to resume it."
 }
 
 // claudeStopGrace is how long a stopped session's process is given to exit.

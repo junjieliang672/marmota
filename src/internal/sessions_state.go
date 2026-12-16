@@ -391,7 +391,7 @@ func readConversation(c sessionsConversation, s claudesession.Session) sessionsC
 	next := sessionsConversation{id: s.ID, path: s.TranscriptPath, size: info.Size(),
 		modTime: info.ModTime(), limit: sessionsConversationTurns, branch: branch}
 	switch {
-	case s.IsCodex():
+	case !driverFor(s).incremental():
 		next.turns, err = sessionConversation(s, sessionsConversationTurns)
 	case c.id == s.ID && c.path == s.TranscriptPath && c.read > 0:
 		// what was written since: a turn can be megabytes, read once
@@ -547,15 +547,15 @@ func (m *model) withSelectedSession(action func(claudesession.Session)) {
 // mentionClaudeSession adds the session's mention to the question and
 // copies it, to paste into another session: Claude Code then messages it.
 func (m *model) mentionClaudeSession(s claudesession.Session) {
-	if s.IsCodex() {
-		m.flashClaude("Codex sessions have no name other sessions can mention")
+	mention, ok := driverFor(s).mention(s)
+	if !ok {
+		m.flashClaude(s.AgentID().Name() + " sessions have no name other sessions can mention")
 		return
 	}
 	if !s.Live || s.Name == "" {
 		m.flashClaude("Only a running session can be mentioned; " + s.DisplayTitle() + " has ended")
 		return
 	}
-	mention := sessionMention(s.Name)
 	m.sessions.composer.AddMention(mention, "")
 	if err := writeClipboard(mention); err != nil {
 		slog.Debug("Could not copy the session's mention", "error", err)

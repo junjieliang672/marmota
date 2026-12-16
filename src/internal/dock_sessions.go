@@ -118,8 +118,7 @@ func (m *model) focusDockSessionsOn(id string) tea.Cmd {
 		id = m.dockPick(m.dockSessions(), from)
 	}
 	if id == "" {
-		m.flashClaude("No live sessions. Start one with " + firstKey(common.Hotkeys.OpenAgentPrompt) + "claude or " +
-			firstKey(common.Hotkeys.OpenAgentPrompt) + "codex")
+		m.flashClaude("No live sessions. Start one with " + agentCommandsText(firstKey(common.Hotkeys.OpenAgentPrompt)))
 		return tea.Batch(cmds...)
 	}
 	m.sessions.list.Select(id)
@@ -467,8 +466,8 @@ func (m *model) dockSessionsRender() string {
 	}
 	if len(sessions) == 0 {
 		r.SetBorderInfoItems(hint)
-		r.AddLines(dockDim(" No live sessions"), dockDim(" "+firstKey(common.Hotkeys.OpenAgentPrompt)+"claude or "+
-			firstKey(common.Hotkeys.OpenAgentPrompt)+"codex starts one"))
+		r.AddLines(dockDim(" No live sessions"),
+			dockDim(" "+agentCommandsText(firstKey(common.Hotkeys.OpenAgentPrompt))+" starts one"))
 		if len(entries) > 0 {
 			r.AddLines(m.remoteSectionLines(inner)...)
 		}
@@ -595,7 +594,7 @@ func (m *model) dockRow(n, count int, s claudesession.Session, selected bool, wi
 	number := strconv.Itoa(n)
 	number = strings.Repeat(" ", max(0, len(strconv.Itoa(count))-len(number))) + number
 	prefix := mark + dim.Render(number+" ") + sessionsui.Glyph(state, bg) + base.Render(" ") +
-		common.AgentTag(s.IsCodex(), bg) + base.Render(" ")
+		common.AgentTag(s.AgentID(), bg) + base.Render(" ")
 	// Where it runs, then Remote Control, beside the age, at the row's end.
 	age := dim.Render(shortAge(now, sessionAgeAnchor(s)))
 	if s.RemoteControl {

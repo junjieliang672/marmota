@@ -17,18 +17,13 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
 )
 
 const (
-	// AgentClaudeCode and AgentCodex are what `y session start --agent`
-	// takes, and what `y session list` says of each session, as Marmota's
-	// Sessions box does.
-	AgentClaudeCode = "cc"
-	AgentCodex      = "co"
-
 	// codexStartWait is how long `y session start` looks for the session a
 	// Codex it started makes, and codexDialogAfter how long before it reads
 	// the window for a question Codex asks first.
@@ -51,23 +46,9 @@ var (
 	codexStartPoll = 400 * time.Millisecond
 )
 
-// agentOf is how `y session` names a session's agent.
+// agentOf is how `y session` names a session's agent: its ID, "cc".
 func agentOf(s claudesession.Session) string {
-	if s.IsCodex() {
-		return AgentCodex
-	}
-	return AgentClaudeCode
-}
-
-// isCodexAgent reports what --agent takes for Codex.
-func isCodexAgent(agent string) (bool, error) {
-	switch strings.ToLower(strings.TrimSpace(agent)) {
-	case "", AgentClaudeCode, "claude", "claude-code":
-		return false, nil
-	case AgentCodex, "codex":
-		return true, nil
-	}
-	return false, fmt.Errorf("--agent is %s (Claude Code) or %s (Codex), not %q", AgentClaudeCode, AgentCodex, agent)
+	return string(s.AgentID())
 }
 
 // loadedCodexSessions are the sessions Codex's server runs now.
@@ -107,7 +88,7 @@ func codexSessionsIn(windows []sessionhost.Window) []claudesession.Session {
 	for _, w := range windows {
 		prefix, id, _ := sessionhost.SessionOf(w.Name)
 		switch {
-		case prefix != sessionhost.CodexPrefix:
+		case prefix != agent.Codex:
 		case strings.HasPrefix(id, unnamedWindow):
 			unnamed = append(unnamed, w)
 		default:
@@ -177,11 +158,11 @@ func sessionStartCodex(o SessionStartOptions) (StartedSession, error) {
 	}
 	args := append(codexsession.PermissionArgs(mode), codexsession.ModelArgs(o.Model)...)
 	began := time.Now()
-	window, command := tmuxWindowName(managedAgentProviderCodex, ""), codexLaunch(args...)
+	window, command := tmuxWindowName(agent.Codex, ""), codexLaunch(args...)
 	if o.Temporary {
 		// Its id isn't known yet to put on the record: the window's name
 		// tells Marmota not to list the session that shows meanwhile.
-		window = sessionhost.NameFor(sessionhost.CodexPrefix, temporaryWindow+strconv.FormatInt(began.UnixNano(), 36))
+		window = agent.Codex.Window(temporaryWindow + strconv.FormatInt(began.UnixNano(), 36))
 		command = closesWith(o.Owner) + command
 	}
 	w, err := c.Start(window, cwd, command)
@@ -199,7 +180,7 @@ func sessionStartCodex(o SessionStartOptions) (StartedSession, error) {
 			return StartedSession{}, fmt.Errorf("couldn't record the temporary session: %w", err)
 		}
 	}
-	name := sessionhost.NameFor(sessionhost.CodexPrefix, id)
+	name := agent.Codex.Window(id)
 	if err := c.Rename(w.ID, name); err != nil {
 		slog.Warn("Could not name a Codex session's window", "session", id, "error", err)
 		name = w.Name

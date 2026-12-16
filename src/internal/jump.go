@@ -17,8 +17,8 @@ import (
 	"github.com/junjieliang672/marmota/src/internal/ui/jump"
 	sessionsui "github.com/junjieliang672/marmota/src/internal/ui/sessions"
 	"github.com/junjieliang672/marmota/src/internal/ui/zoxide"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
-	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 )
 
 // The go to list (src/internal/ui/jump) goes to a pinned folder or file, a
@@ -228,7 +228,10 @@ func (m *model) jumpSections() []jump.Section {
 	sections = append(sections, sec)
 
 	sec = jump.Section{Kind: jump.Ended}
-	ended := append(m.endedSessions(false), m.endedSessions(true)...)
+	var ended []claudesession.Session
+	for _, id := range agent.IDs() {
+		ended = append(ended, m.endedSessions(id)...)
+	}
 	slices.SortStableFunc(ended, func(a, b claudesession.Session) int { return b.LastActivity.Compare(a.LastActivity) })
 	for _, s := range ended {
 		sec.Items = append(sec.Items, jump.Item{Kind: jump.Ended, Key: s.ID, Title: s.DisplayTitle(), Where: s.Cwd,
@@ -258,10 +261,7 @@ func (m *model) jumpSections() []jump.Section {
 }
 
 func agentTag(s claudesession.Session) string {
-	if s.IsCodex() {
-		return "co"
-	}
-	return "cc"
+	return string(s.AgentID())
 }
 
 func jumpSessionState(state sessionsui.State) string {
@@ -538,19 +538,12 @@ func (m *model) jumpRename(it jump.Item, name string) tea.Cmd {
 }
 
 // renameEndedSession names an ended session: through its listing when the
-// sessions list has it, else in its transcript (Claude Code) or through
-// Codex's server.
+// sessions list has it, else as its agent keeps an ended session's name.
 func (m *model) renameEndedSession(s claudesession.Session, name string) tea.Cmd {
 	if _, ok := m.claude.snapshot.Find(s.ID); ok {
 		return m.renameClaudeSession(s.ID, name)
 	}
-	var err error
-	if s.IsCodex() {
-		err = codexsession.Rename(codexHome(), s.ID, name)
-	} else {
-		err = claudesession.SetCustomTitle(s.TranscriptPath, s.ID, name)
-	}
-	if err != nil {
+	if err := driverFor(s).renameEnded(s, name); err != nil {
 		m.flashClaude("Couldn't rename " + s.DisplayTitle() + ": " + err.Error())
 		return nil
 	}

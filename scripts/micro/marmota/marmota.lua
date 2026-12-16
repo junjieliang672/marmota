@@ -541,9 +541,18 @@ local session = {
 
 -- newSession stands for a session not started yet: the next question
 -- starts one in this editor's folder, with the question as its first
--- message, run by the agent of the row picked: "cc" or "co".
+-- message, run by the agent of the row picked: "cc", "co".
 local newSession = "new"
-local codex = "co"
+-- claudeCode is the agent that takes a file as "@path#L3-9"; the others are
+-- told of it in words.
+local claudeCode = "cc"
+
+-- newAgents are the agents a session can start in, each as its row names
+-- it ("✳ Claude Code"), as y last listed them; until it has, these two.
+local newAgents = {
+    { agent = "cc", label = "✳ Claude Code" },
+    { agent = "co", label = "◆ Codex" },
+}
 
 -- asked holds each question of this editor, oldest first: who was asked,
 -- the question, and the reply once there is one. Several can wait for their
@@ -1209,14 +1218,14 @@ local function toFile()
 end
 
 -- mention names the file to a session, with the selected lines, as Claude
--- Code writes it: "@notes/plan.md#L12-30". Codex has no such form: it is
--- told in words, "the file /notes/plan.md, lines 12-30". It says whether
--- lines are named.
+-- Code writes it: "@notes/plan.md#L12-30". Other agents are told in words,
+-- "the file /notes/plan.md, lines 12-30". It says whether lines are named.
 local function mention(bp)
     local path = bp.Buf.AbsPath
     local from, to = selection(bp.Cursor)
     local out = "@" .. path
-    if session.agent == codex then
+    local inWords = session.agent ~= claudeCode and session.agent ~= ""
+    if inWords then
         out = "the file " .. path
     elseif path:find(" ") then
         out = '@"' .. path .. '"'
@@ -1228,7 +1237,7 @@ local function mention(bp)
     if to.X == 0 and to.Y > from.Y then
         last = to.Y - 1 -- the selection ends before this line's first character
     end
-    if session.agent == codex then
+    if inWords then
         if last > from.Y then
             return out .. ", lines " .. (from.Y + 1) .. "-" .. (last + 1), true
         end
@@ -1244,7 +1253,7 @@ end
 -- selected lines by name, for the session to read.
 local function reference(bp)
     local name = mention(bp)
-    if session.agent == codex then
+    if session.agent ~= claudeCode and session.agent ~= "" then
         return "This is about " .. name .. "."
     end
     return name
@@ -1409,12 +1418,16 @@ end
 -- listed them.
 local function newRows()
     local name = filepath.Base(folder())
-    return {
-        { id = newSession, agent = "cc", host = "here", title = "new · " .. name,
-            text = padded("✳ Claude Code", 13) .. "  + New session in " .. name },
-        { id = newSession, agent = codex, host = "here", title = "new Codex · " .. name,
-            text = padded("◆ Codex", 13) .. "  + New session in " .. name },
-    }
+    local rows = {}
+    for _, a in ipairs(newAgents) do
+        local title = "new · " .. name
+        if a.agent ~= claudeCode then
+            title = "new " .. a.label:gsub("^%S+%s+", "") .. " · " .. name -- "new Codex · web"
+        end
+        table.insert(rows, { id = newSession, agent = a.agent, host = "here", title = title,
+            text = padded(a.label, 13) .. "  + New session in " .. name })
+    end
+    return rows
 end
 
 -- onListed has the sessions y listed: a line each, tab-separated, the id,
@@ -1427,7 +1440,7 @@ local function onListed(output, args)
         return -- an earlier listing: the list was opened again since
     end
     side.listing = 0
-    local rows = newRows()
+    local listed, agents = {}, {}
     for line in (output .. "\n"):gmatch("(.-)\r?\n") do
         local fields = {}
         for field in (line .. "\t"):gmatch("(.-)\t") do
@@ -1441,12 +1454,24 @@ local function onListed(output, args)
                     table.insert(parts, part)
                 end
             end
-            if #parts >= 3 then
-                text = rowText(parts[1], parts[2], parts[3], parts[4])
+            if fields[1] == newSession then
+                -- a row y wrote for an agent a session can start in
+                table.insert(agents, { agent = fields[2], label = parts[1] or fields[2] })
+            else
+                if #parts >= 3 then
+                    text = rowText(parts[1], parts[2], parts[3], parts[4])
+                end
+                table.insert(listed, { id = fields[1], agent = fields[2], host = fields[3], title = fields[4],
+                    text = text })
             end
-            table.insert(rows, { id = fields[1], agent = fields[2], host = fields[3], title = fields[4],
-                text = text })
         end
+    end
+    if #agents > 0 then
+        newAgents = agents
+    end
+    local rows = newRows()
+    for _, row in ipairs(listed) do
+        table.insert(rows, row)
     end
     local failed = output:match("y session list: ([^\r\n]*)")
     if failed ~= nil then
@@ -1485,7 +1510,8 @@ local function pick(after)
     side.listed = side.listed + 1
     side.listing = side.listed
     -- this computer's only: asking the others takes a second and more
-    shell.JobSpawn(marmota, { "session", "list", "--rows", "--local" }, nil, nil, onListed, side.listing)
+    shell.JobSpawn(marmota, { "session", "list", "--rows", "--local", "--new-in", folder() }, nil, nil, onListed,
+        side.listing)
     render()
 end
 

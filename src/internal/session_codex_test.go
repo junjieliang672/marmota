@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
 	"github.com/junjieliang672/marmota/src/pkg/sessionhost"
@@ -38,7 +39,7 @@ func newCodexServer(t *testing.T, sessions ...claudesession.Session) *codexServe
 	t.Helper()
 	f := &codexServer{dir: t.TempDir(), reply: "A reply."}
 	for _, s := range sessions {
-		s.Agent, s.Live = claudesession.AgentCodex, true
+		s.Agent, s.Live = agent.Codex, true
 		if s.Status == "" {
 			s.Status = claudesession.StatusIdle
 		}
@@ -206,8 +207,8 @@ func TestSendingToAndReadingACodexSession(t *testing.T) {
 func TestTheSessionListNamesTheAgent(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, WriteSessionList(&out, []ListedSession{
-		{ID: "a1", Agent: AgentClaudeCode, Status: "idle", Title: "Fix the login", Cwd: "/w/repo"},
-		{ID: "b2", Agent: AgentCodex, Status: "waiting", Waiting: "an approval or a question", Title: "Docs",
+		{ID: "a1", Agent: "cc", Status: "idle", Title: "Fix the login", Cwd: "/w/repo"},
+		{ID: "b2", Agent: "co", Status: "waiting", Waiting: "an approval or a question", Title: "Docs",
 			Cwd: "/w/docs"},
 	}, nil, false))
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -239,7 +240,7 @@ func TestStartingACodexSession(t *testing.T) {
 		time.Sleep(150 * time.Millisecond)
 		codex.mu.Lock()
 		defer codex.mu.Unlock()
-		codex.sessions = append(codex.sessions, claudesession.Session{ID: "0199new", Agent: claudesession.AgentCodex,
+		codex.sessions = append(codex.sessions, claudesession.Session{ID: "0199new", Agent: agent.Codex,
 			Live: true, Status: claudesession.StatusIdle, Cwd: folder, StartedAt: time.Now()})
 	}()
 
@@ -247,7 +248,7 @@ func TestStartingACodexSession(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "0199new", started.ID, "the one that showed since, not the one there before")
-	assert.Equal(t, AgentCodex, started.Agent)
+	assert.Equal(t, "co", started.Agent)
 	assert.Equal(t, []string{"0199new: Summarize the plan"}, codex.sent)
 	assert.Equal(t, "medium", codex.turns[0].Effort)
 	c, err := localTmux()
@@ -310,7 +311,7 @@ func TestACodexWindowIsNamedForItsSession(t *testing.T) {
 	m := newClaudeTestModel(t)
 	newFakeWezterm(t, marmotaTab())
 	restoreSeams(t)
-	paneID, err := m.launchParkedAgent(t.TempDir(), "echo codex; sleep 60", managedAgentProviderCodex, "")
+	paneID, err := m.launchParkedAgent(t.TempDir(), "echo codex; sleep 60", agent.Codex, "")
 	require.NoError(t, err)
 	assert.Empty(t, codexWindowOf(paneID), "not known yet")
 
@@ -330,11 +331,11 @@ func TestACodexWindowIsNamedForItsSession(t *testing.T) {
 	panes, err := listTmuxPanes()
 	require.NoError(t, err)
 	other.claude.panes = panes
-	pane, ok := other.codexPane(claudesession.Session{ID: "0199aaaa-1", Agent: claudesession.AgentCodex, Live: true,
+	pane, ok := other.codexPane(claudesession.Session{ID: "0199aaaa-1", Agent: agent.Codex, Live: true,
 		Title: "A title its window doesn't have", Cwd: "/w/repo"}, map[int]bool{})
 	require.True(t, ok)
 	assert.Equal(t, panes[0].PaneID, pane.PaneID)
-	_, ok = other.codexPane(claudesession.Session{ID: "0199bbbb-2", Agent: claudesession.AgentCodex, Live: true,
+	_, ok = other.codexPane(claudesession.Session{ID: "0199bbbb-2", Agent: agent.Codex, Live: true,
 		Cwd: "/w/repo"}, map[int]bool{})
 	assert.False(t, ok, "another session's window isn't taken for this one's")
 }

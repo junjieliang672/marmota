@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 	"github.com/junjieliang672/marmota/src/pkg/claudeprompt"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 )
@@ -37,12 +38,14 @@ type claudeQuestion struct {
 	gen    int
 	id     string
 	paneID int
-	// codex is set for a Codex session, which draws its questions its way;
-	// start for a session that hasn't started, whose pane the Ask box's
-	// watch reads (see setStartDialog); dialog for one Claude Code doesn't
-	// list yet, which asks something first, cut out of its pane as a start's.
-	codex, start, dialog bool
-	lines                []string
+	// agent is the session's, which draws its questions its own way
+	// (questionLines); start is set for a session that hasn't started,
+	// whose pane the Ask box's watch reads (see setStartDialog); dialog for
+	// one Claude Code doesn't list yet, which asks something first, cut out
+	// of its pane as a start's.
+	agent         agent.ID
+	start, dialog bool
+	lines         []string
 	// reading and ticking say a read is under way, or one is due, so only
 	// one loop reads the pane.
 	reading, ticking bool
@@ -98,7 +101,7 @@ func (m *model) watchClaudeQuestion() tea.Cmd {
 		return m.readClaudeQuestion()
 	}
 	m.forgetClaudeQuestion()
-	q.id, q.paneID, q.codex, q.dialog = s.ID, pane.PaneID, s.IsCodex(), s.Starting
+	q.id, q.paneID, q.agent, q.dialog = s.ID, pane.PaneID, s.AgentID(), s.Starting
 	return m.readClaudeQuestion()
 }
 
@@ -117,7 +120,7 @@ func (m *model) readClaudeQuestion() tea.Cmd {
 		return nil
 	}
 	q.reading = true
-	gen, paneID, codex, start, dialog := q.gen, q.paneID, q.codex, q.start, q.dialog
+	gen, paneID, driver, start, dialog := q.gen, q.paneID, driverOf(q.agent), q.start, q.dialog
 	return func() tea.Msg {
 		screen, err := weztermGetText(paneID)
 		if err != nil {
@@ -131,10 +134,7 @@ func (m *model) readClaudeQuestion() tea.Cmd {
 			lines, asks := startDialog(screen)
 			return claudeQuestionMsg{gen: gen, lines: lines, asks: asks}
 		}
-		lines, over := claudeQuestionLines(screen)
-		if codex {
-			lines, over = codexQuestionLines(screen)
-		}
+		lines, over := driver.questionLines(screen)
 		return claudeQuestionMsg{gen: gen, lines: lines, over: over}
 	}
 }

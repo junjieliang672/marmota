@@ -100,11 +100,11 @@ func Models(home string) []Model {
 	return models
 }
 
-// LaunchArgs are the flags of a Codex session Marmota starts without the
-// Ask box's choices (>codex, resume, fork): full access, asking when Codex
-// thinks it should.
+// LaunchArgs are the flags of every Codex session Marmota starts itself
+// (>codex, the Ask box, resume, fork): no sandbox, and no approval asked
+// for, as Claude Code's run with --dangerously-skip-permissions.
 func LaunchArgs() []string {
-	return []string{"--sandbox", "danger-full-access", "--ask-for-approval", "on-request"}
+	return PermissionArgs("bypassPermissions")
 }
 
 // A Codex window started with --config (-c) or --approve-for-me runs its

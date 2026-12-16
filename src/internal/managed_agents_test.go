@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
 )
 
 func TestRefreshManagedWeztermState_AutoPromotesBackgroundSessionWhenForegroundPaneExited(t *testing.T) {
@@ -16,8 +18,8 @@ func TestRefreshManagedWeztermState_AutoPromotesBackgroundSessionWhenForegroundP
 		ForegroundPaneID: 20,
 		FixedMarmotaCols: 74,
 		Sessions: []managedAgentSession{
-			{PaneID: 20, Provider: managedAgentProviderClaude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
-			{PaneID: 30, Provider: managedAgentProviderCodex, Cwd: "/tmp/tests", VisibleSlot: managedAgentHiddenSlot},
+			{PaneID: 20, Provider: agent.Claude, Cwd: "/tmp/api", VisibleSlot: managedAgentSlotOne},
+			{PaneID: 30, Provider: agent.Codex, Cwd: "/tmp/tests", VisibleSlot: managedAgentHiddenSlot},
 		},
 	}
 	require.NoError(t, saveWeztermPaneLayoutState(10, state))
