@@ -502,12 +502,13 @@ def main() -> int:
 
         # 4. another session, picked from the list above the box
         m.press("cmd+shift+l")
-        wait_for("the list of sessions", lambda: m.right().count("+ New session in project") == 2
+        wait_for("the list of sessions", lambda: m.right().count("+ New session in project") == 3
                  and "idle" in m.right() and "listing sessions" not in m.right())
         assert "Pick a session" in m.foot() and m.in_box(), m.screen()
         assert "# Plan" in "\n".join(m.left()), "the file stays in view beside the list"
         rows = [line for line in m.right().splitlines() if "+ New session in project" in line]
-        assert "Claude Code" in rows[0] and "Codex" in rows[1], "a row to start each agent's session: " + m.screen()
+        assert "Antigravity" in rows[0] and "Codex" in rows[1] and "Claude Code" in rows[2], \
+            "a row to start each agent's session, in the Ask box's order: " + m.screen()
         assert first not in m.screen(), "the ids stay out of sight"
         assert sum("Claude Code" in line and "○ idle" in line and "project" in line
                    for line in m.right().splitlines()) == 2, \
@@ -523,7 +524,7 @@ def main() -> int:
                  and m.right().count("+ New session in project") == 1)
         for _ in "codex new":
             m.press("backspace")
-        wait_for("every row again", lambda: m.right().count("+ New session in project") == 2 and "idle" in m.right())
+        wait_for("every row again", lambda: m.right().count("+ New session in project") == 3 and "idle" in m.right())
         m.press("esc")
         wait_for("esc to leave the list for the replies", lambda: "Echo: make these shorter" in m.right()
                  and "Ask first" in m.foot())

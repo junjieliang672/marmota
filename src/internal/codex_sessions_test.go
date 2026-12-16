@@ -233,7 +233,7 @@ func TestTheAskBoxChoosesTheAgentOfANewSession(t *testing.T) {
 	press(m, "tab")
 	view = viewText(m)
 	assert.Contains(t, view, "Ask → new Codex session in")
-	assert.Contains(t, askKeys(m), "tab Claude Code")
+	assert.Contains(t, askKeys(m), "tab Antigravity", "the next agent")
 	assert.Empty(t, m.sessions.composer.Value(), "tab types nothing")
 	press(m, common.Hotkeys.AskChooseModel[0])
 	typeInto(m, "group the logos")

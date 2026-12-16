@@ -55,15 +55,18 @@ func TestThePickersRowsTellClaudeCodeFromCodex(t *testing.T) {
 		{ID: "c3", Agent: "cc", Host: "kingjj-air", Status: "idle", Title: "nova", Cwd: "/Users/kingjj/proj"},
 	}, "/w/repo"))
 	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
-	require.Len(t, lines, 5)
+	require.Len(t, lines, 6)
 	fields := func(i int) []string { return strings.SplitN(lines[i], "\t", 5) }
 	shown := func(i int) string { return ansi.Strip(fields(i)[4]) }
 
 	// first a row for each agent that starts a session in the folder
 	assert.Equal(t, []string{"new", "cc", "here", "new · repo"}, fields(0)[:4])
 	assert.Equal(t, []string{"new", "co", "here", "new · repo"}, fields(1)[:4])
+	assert.Equal(t, []string{"new", "ag", "here", "new · repo"}, fields(2)[:4])
 	assert.Contains(t, shown(0), "✳ Claude Code  + New session in repo")
 	assert.Contains(t, shown(1), "◆ Codex        + New session in repo")
+	assert.Contains(t, shown(2), "✦ Antigravity  + New session in repo")
+	lines = append(lines[:2], lines[3:]...) // the sessions' rows, below
 
 	assert.Equal(t, []string{"a1", "cc", "here", "Fix the login bug"}, fields(2)[:4], "a title stays one field")
 	assert.Regexp(t, `^✳ Claude Code  ● working    Fix the login bug\s+repo$`, shown(2))

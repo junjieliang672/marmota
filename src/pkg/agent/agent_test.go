@@ -41,6 +41,13 @@ func TestAWindowsNameSaysWhoseSessionItHolds(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// The Ask box starts agy's sessions unless another is chosen, and tab goes
+// to Codex, then Claude Code.
+func TestTheOrderIsAntigravityCodexClaudeCode(t *testing.T) {
+	assert.Equal(t, []ID{Antigravity, Codex, Claude}, IDs())
+	assert.Equal(t, Antigravity, First())
+}
+
 // tab goes through every agent, round to the first.
 func TestNextGoesRound(t *testing.T) {
 	seen := make(map[ID]bool)

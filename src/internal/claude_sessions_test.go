@@ -291,7 +291,7 @@ func TestSendSelectionToAgent_NeedsASessionBesideMarmota(t *testing.T) {
 	TeaUpdate(m, nil)
 
 	m.sendSelectionToAgent()
-	assert.Equal(t, "No session next to Marmota. Pick one with s then enter, or start one with >claude or >codex",
+	assert.Equal(t, "No session next to Marmota. Pick one with s then enter, or start one with >claude, >codex or >agy",
 		m.claude.flash)
 }
 

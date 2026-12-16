@@ -548,10 +548,11 @@ local newSession = "new"
 local claudeCode = "cc"
 
 -- newAgents are the agents a session can start in, each as its row names
--- it ("✳ Claude Code"), as y last listed them; until it has, these two.
+-- it ("✳ Claude Code"), as y last listed them; until it has, these.
 local newAgents = {
-    { agent = "cc", label = "✳ Claude Code" },
+    { agent = "ag", label = "✦ Antigravity" },
     { agent = "co", label = "◆ Codex" },
+    { agent = "cc", label = "✳ Claude Code" },
 }
 
 -- asked holds each question of this editor, oldest first: who was asked,

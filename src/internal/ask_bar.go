@@ -274,13 +274,13 @@ func (m *model) questionFor(question, cwd string) string {
 // typeIntoSession types the question into a running session's prompt and
 // sends it, setting aside anything typed there (see sendToClaudePrompt).
 // Claude Code queues it while it is busy.
-func (m *model) typeIntoSession(s claudesession.Session, question string) (tea.Cmd, error) {
+func (m *model) typeIntoSession(s claudesession.Session, question string, keys promptKeys) (tea.Cmd, error) {
 	pane, ok := m.weztermPaneForSession(s)
 	if !ok {
 		return nil, errors.New(s.DisplayTitle() + " isn't in a WezTerm pane Marmota can type into")
 	}
 	home, _ := os.UserHomeDir()
-	prompt := claudeask.Prompt(question, m.askContext(), home)
+	prompt := claudeask.Prompt(question, m.agentAskContext(s.AgentID()), home)
 	if s.Host != "" {
 		// The context block tells of this computer's folder and files,
 		// which aren't where the session runs.
@@ -290,7 +290,7 @@ func (m *model) typeIntoSession(s claudesession.Session, question string) (tea.C
 	draft, mentions := m.sessions.composer.Value(), m.sessions.composer.Mentions()
 	m.flashClaude("Sending to " + title + "…")
 	return func() tea.Msg {
-		_, err := sendToClaudePrompt(paneID, prompt)
+		_, err := sendToPrompt(paneID, prompt, keys)
 		return askDelegatedMsg{title: title, draft: draft, mentions: mentions, err: err}
 	}, nil
 }

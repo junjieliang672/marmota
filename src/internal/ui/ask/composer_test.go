@@ -23,6 +23,8 @@ func TestMain(m *testing.M) {
 	if err := common.PopulateGlobalConfigs(); err != nil {
 		panic(err)
 	}
+	// Written for two agents, Claude Code first.
+	agent.UseOrder(agent.Claude, agent.Codex)
 	m.Run()
 }
 

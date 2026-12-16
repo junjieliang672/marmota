@@ -98,9 +98,9 @@ func (m *model) setStartDialog(st *askStart, dialog []string, asks string) tea.C
 // startDialog cuts the question out of the screen of a session that hasn't
 // started: what it asks, then its choices, such as Claude Code's "Do you
 // trust the files in this folder?" or Codex's "Trust this folder?". The rest
-// of the screen stays out. A dialog is a choice under the cursor (❯ or ›)
-// with a line under it that says enter answers and esc leaves; with none,
-// lines is nil.
+// of the screen stays out. A dialog is a choice under the cursor (❯ or ›,
+// agy's "> ") with a line under it that says enter answers and esc leaves,
+// or, as agy says it, that the arrows navigate; with none, lines is nil.
 func startDialog(screen string) (lines []string, question string) {
 	text := strings.Split(ansi.Strip(strings.ReplaceAll(screen, "\r", "")), "\n")
 	edge := make([]bool, len(text))
@@ -116,13 +116,15 @@ func startDialog(screen string) (lines []string, question string) {
 	}
 	foot := -1
 	for i := len(text) - 1; i >= 0 && foot < 0; i-- {
-		if l := strings.ToLower(text[i]); strings.Contains(l, "enter") && strings.Contains(l, "esc") {
+		if l := strings.ToLower(text[i]); strings.Contains(l, "enter") &&
+			(strings.Contains(l, "esc") || strings.Contains(l, "navigate")) {
 			foot = i
 		}
 	}
 	cursor := -1
 	for i := foot - 1; i >= 0 && cursor < 0; i-- {
-		if t := strings.TrimSpace(text[i]); strings.HasPrefix(t, "❯") || strings.HasPrefix(t, "›") {
+		if t := strings.TrimSpace(text[i]); strings.HasPrefix(t, "❯") || strings.HasPrefix(t, "›") ||
+			strings.HasPrefix(t, "> ") {
 			cursor = i
 		}
 	}
@@ -140,7 +142,7 @@ func startDialog(screen string) (lines []string, question string) {
 	choice := func(i int) bool {
 		r := []rune(text[i])
 		at := slices.IndexFunc(r, func(c rune) bool { return c != ' ' })
-		return at == col || (at == mark && (r[at] == '❯' || r[at] == '›'))
+		return at == col || (at == mark && (r[at] == '❯' || r[at] == '›' || r[at] == '>'))
 	}
 	first, last := cursor, cursor
 	for first > 0 && choice(first-1) {

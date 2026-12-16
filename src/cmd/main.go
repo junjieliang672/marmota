@@ -46,6 +46,7 @@ func Run(content embed.FS) {
 			sessionCommand(),
 			wordsCommand(),
 			promptCursorCommand(),
+			agyStateCommand(),
 			{
 				Name:    "path-list",
 				Aliases: []string{"pl"},

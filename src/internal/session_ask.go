@@ -80,6 +80,10 @@ func sessionAsk(id, text string, timeout time.Duration, sent, patient bool) (str
 		reply, err := sessionAskCodex(s, text, timeout, sent, patient)
 		return reply, s.ID, err
 	}
+	if s, pane, ok := agySessionByID(id); ok {
+		reply, err := sessionAskAgy(s, pane, text, timeout, sent, patient)
+		return reply, s.ID, err
+	}
 	host, pane, full, transcript, err := sessionByID(id)
 	if err != nil {
 		return "", "", err

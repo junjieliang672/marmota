@@ -18,6 +18,8 @@ import (
 	"github.com/junjieliang672/marmota/src/internal/common"
 	"github.com/junjieliang672/marmota/src/internal/ui/processbar"
 	"github.com/junjieliang672/marmota/src/internal/utils"
+	"github.com/junjieliang672/marmota/src/pkg/agent"
+	"github.com/junjieliang672/marmota/src/pkg/agysession"
 	"github.com/junjieliang672/marmota/src/pkg/claudecloud"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
@@ -48,6 +50,12 @@ func cleanupTestDir() {
 func TestMain(m *testing.M) {
 	conversationsInBackground = false // read at once, for tests that look at it then
 	refreshesInBackground = false
+	// The tests of the Ask box were written for Claude Code first: they keep
+	// that order (package agent's tests hold the real one).
+	agent.UseOrder(agent.Claude, agent.Codex, agent.Antigravity)
+	// No test asks the real agy for its models or conversations.
+	agyModelsAsked.Store(true)
+	agysession.Conversations = func(context.Context, string, int) ([]claudesession.Session, error) { return nil, nil }
 	err := common.PopulateGlobalConfigs()
 	if err != nil {
 		fmt.Printf("error while populating config, err : %v", err)

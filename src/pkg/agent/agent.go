@@ -24,6 +24,8 @@ const (
 	Claude ID = "cc"
 	// Codex is OpenAI's Codex CLI.
 	Codex ID = "co"
+	// Antigravity is Google's Antigravity CLI, agy.
+	Antigravity ID = "ag"
 )
 
 // Info is what is looked up about an agent.
@@ -54,14 +56,39 @@ type Info struct {
 //nolint:gochecknoglobals // the list of agents
 var registry = []Info{
 	{
-		ID: Claude, Name: "Claude Code", Words: []string{"claude", "claude-code"},
-		Color: "#f0a07a", RowColor: "\x1b[38;5;209m", Mark: "✳", Notes: "CLAUDE.md",
+		ID: Antigravity, Name: "Antigravity", Words: []string{"agy", "antigravity"},
+		Color: "#c099ff", RowColor: "\x1b[38;5;141m", Mark: "✦", Notes: "GEMINI.md",
 	},
 	{
 		ID: Codex, Name: "Codex", Words: []string{"codex"},
 		Color: "#7aa2f7", RowColor: "\x1b[38;5;44m", Mark: "◆", Notes: "AGENTS.md",
 	},
+	{
+		ID: Claude, Name: "Claude Code", Words: []string{"claude", "claude-code"},
+		Color: "#f0a07a", RowColor: "\x1b[38;5;209m", Mark: "✳", Notes: "CLAUDE.md",
+	},
 }
+
+// UseOrder puts the agents in another order, for tests written for that
+// one; it returns what puts the order back.
+func UseOrder(ids ...ID) func() {
+	was := registry
+	var order []Info
+	for _, id := range ids {
+		for _, a := range known {
+			if a.ID == id {
+				order = append(order, a)
+			}
+		}
+	}
+	registry = order
+	return func() { registry = was }
+}
+
+// known is every agent there is, whatever order UseOrder put them in.
+//
+//nolint:gochecknoglobals // the list of agents
+var known = append([]Info(nil), registry...)
 
 // All is every agent, in the Ask box's order.
 func All() []Info {

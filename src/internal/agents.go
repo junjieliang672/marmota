@@ -108,8 +108,9 @@ type agentDriver interface {
 //
 //nolint:gochecknoglobals // the list of drivers
 var drivers = map[agent.ID]agentDriver{
-	agent.Claude: claudeDriver{},
-	agent.Codex:  codexDriver{},
+	agent.Claude:      claudeDriver{},
+	agent.Codex:       codexDriver{},
+	agent.Antigravity: agyDriver{},
 }
 
 // driverOf is the driver of an agent: Claude Code's for "", which a session
@@ -140,6 +141,14 @@ func (m *model) setAskOffers() {
 	}
 }
 
+// aOrAn is name after "a" or "an": "an Antigravity", "a Codex".
+func aOrAn(name string) string {
+	if name != "" && strings.ContainsRune("AEIOUaeiou", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
+}
+
 // agentCommandsText names the commands that start each agent, after prefix,
 // the command prompt's key: ">claude or >codex".
 func agentCommandsText(prefix string) string {
@@ -148,10 +157,11 @@ func agentCommandsText(prefix string) string {
 	for i, id := range ids {
 		words[i] = prefix + id.Command()
 	}
-	if len(words) < 2 {
+	last := len(words) - 1
+	if last <= 0 {
 		return strings.Join(words, "")
 	}
-	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
+	return strings.Join(words[:last], ", ") + " or " + words[last]
 }
 
 // agentAskContext is the context a request to an agent's session goes with:

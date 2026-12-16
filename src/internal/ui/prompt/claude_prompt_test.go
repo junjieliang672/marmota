@@ -82,6 +82,28 @@ func TestDefaultCommandSlice_ClaudeEntry(t *testing.T) {
 	assert.NotContains(t, claudeCmd.usage, "[2|3]")
 }
 
+// agy opens Antigravity, which takes no arguments; the help names it first.
+func TestAgyOpensAntigravity(t *testing.T) {
+	defer agent.UseOrder(agent.Antigravity, agent.Codex, agent.Claude)()
+	action, err := getPromptAction(false, "agy", defaultTestCwd)
+	require.NoError(t, err)
+	assert.Equal(t, common.AgentAction{Agent: agent.Antigravity}, action)
+
+	_, err = getPromptAction(false, "agy now", defaultTestCwd)
+	var cmdErr invalidCmdError
+	require.ErrorAs(t, err, &cmdErr)
+	assert.Equal(t, "agy command accepts no arguments; usage: agy", cmdErr.uiMessage())
+
+	_, err = getPromptAction(false, "gem", defaultTestCwd)
+	require.ErrorAs(t, err, &cmdErr)
+	assert.Equal(t, "Invalid Marmota command : gem (use agy, codex, claude)", cmdErr.uiMessage())
+
+	cmds := defaultCommandSlice()
+	require.NotEmpty(t, cmds)
+	assert.Equal(t, "agy", cmds[0].command)
+	assert.Contains(t, cmds[0].description, "Open Antigravity beside Marmota, skipping permissions")
+}
+
 func TestGetPromptAction_Claude_ShellModePassthrough(t *testing.T) {
 	action, err := getPromptAction(true, "claude 2", defaultTestCwd)
 

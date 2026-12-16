@@ -136,7 +136,7 @@ func (claudeDriver) send(m *model, s claudesession.Session, question string) (te
 	if s.App != nil {
 		return nil, errors.New(s.DisplayTitle() + " is on another computer: enter opens it in the Claude app")
 	}
-	return m.typeIntoSession(s, question)
+	return m.typeIntoSession(s, question, claudeKeys)
 }
 
 func (claudeDriver) interrupt(claudesession.Session) error { return nil }

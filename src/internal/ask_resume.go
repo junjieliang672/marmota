@@ -72,6 +72,7 @@ func (m *model) readEndedCmd() tea.Cmd {
 				ended = append(ended, s)
 			}
 		}
+		ended = append(ended, endedAgySessions(running)...)
 		return resumeEndedMsg{sessions: withoutTemporary(ended)}
 	}
 }

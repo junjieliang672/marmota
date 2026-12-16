@@ -136,7 +136,7 @@ func (m *model) newSessionPaneView() askui.Session {
 		Branch:     gitBranch(here),
 		AboutTitle: "What sending does",
 		About: []string{
-			"Your question starts a " + m.askAgent().Name() + " session in " + folderName(here) +
+			"Your question starts " + aOrAn(m.askAgent().Name()) + " session in " + folderName(here) +
 				" in the background, in **" + bypassLabel + "**: it never stops to ask before a tool. " +
 				"The session beside Marmota stays, the keyboard stays here, and its answer shows above.",
 			"It is this folder's session then: `" + firstKey(common.Hotkeys.OpenAskBar) + "` writes to it next time.",

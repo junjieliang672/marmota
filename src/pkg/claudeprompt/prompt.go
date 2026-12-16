@@ -25,10 +25,28 @@ type Box struct {
 	Stashed bool
 }
 
+// Style is how an agent draws its prompt box's first row: a marker and what
+// follows it.
+type Style struct {
+	Marker rune
+	Space  string
+	// GreyHint is set for an agent that draws an empty box's hint in grey
+	// (SGR 90) rather than dim, as agy does: "> Auto mode: …".
+	GreyHint bool
+}
+
+// ClaudeCode's prompt row starts with the marker and a no-break space; your
+// earlier prompts, higher up in the conversation, have a plain space.
+//
+//nolint:gochecknoglobals // a fixed style
+var ClaudeCode = Style{Marker: '❯', Space: strings.TrimPrefix(claudeStart, "❯")}
+
+// start is what the prompt row starts with.
+func (s Style) start() string { return string(s.Marker) + s.Space }
+
 const (
-	// The prompt row starts with the marker and a no-break space; your
-	// earlier prompts, higher up in the conversation, have a plain space.
-	promptStart = "❯\u00a0"
+	// claudeStart is how Claude Code's prompt row starts (ClaudeCode).
+	claudeStart = "❯\u00a0"
 	// Rows a prompt wraps onto are indented by two spaces.
 	continuation  = "  "
 	stashedMarker = "› stashed"
@@ -40,11 +58,17 @@ const (
 // pasteSummary is how the box shows a long paste: "[Pasted text #1 +11 lines]".
 var pasteSummary = regexp.MustCompile(`\[Pasted text #\d+[^\]]*\]`)
 
-// Read finds the prompt box in screen, as `wezterm cli get-text --escapes`
-// prints it: a rule, the row starting with "❯", the rows the prompt wraps
-// onto, and a rule. Claude Code draws its placeholder dim, and a box showing
-// only that is empty.
+// Read finds Claude Code's prompt box in screen (see Style.Read).
 func Read(screen string) Box {
+	return ClaudeCode.Read(screen)
+}
+
+// Read finds the prompt box in screen, as `wezterm cli get-text --escapes`
+// prints it: a rule, the row starting with the marker ("❯"), the rows the
+// prompt wraps onto, and a rule. Claude Code draws its placeholder dim, and
+// a box showing only that is empty; a row of the marker alone is an empty
+// box too.
+func (s Style) Read(screen string) Box {
 	raw := strings.Split(screen, "\n")
 	plain := make([]string, len(raw))
 	for i := range raw {
@@ -55,19 +79,23 @@ func Read(screen string) Box {
 	// place, and then there is none.
 	for top := len(plain) - rowsUnderTopRule; top >= 0; top-- {
 		first := top + 1
-		if !isRule(plain[top]) || !isPromptRow(plain[first]) {
+		if !isRule(plain[top]) || !s.isPromptRow(plain[first]) {
 			continue
 		}
 		bottom := closingRule(plain, first)
 		if bottom < 0 {
 			continue
 		}
-		lines := []string{strings.TrimPrefix(plain[first], promptStart)}
+		head := strings.TrimPrefix(plain[first], s.start())
+		if plain[first] == string(s.Marker) {
+			head = ""
+		}
+		lines := []string{head}
 		for _, row := range plain[first+1 : bottom] {
 			lines = append(lines, strings.TrimPrefix(row, continuation))
 		}
 		box := Box{Shown: true, Text: strings.TrimRightFunc(strings.Join(lines, "\n"), unicode.IsSpace)}
-		if isPlaceholder(raw[first:bottom]) {
+		if s.isPlaceholder(raw[first:bottom]) {
 			box.Text = ""
 		}
 		box.Stashed = top > 0 && strings.Contains(plain[top-1], stashedMarker)
@@ -96,8 +124,8 @@ func squash(s string) string {
 	return strings.Join(strings.FieldsFunc(s, unicode.IsSpace), "")
 }
 
-func isPromptRow(row string) bool {
-	return strings.HasPrefix(row, promptStart) || row == "❯"
+func (s Style) isPromptRow(row string) bool {
+	return strings.HasPrefix(row, s.start()) || row == string(s.Marker)
 }
 
 // isRule reports a row of box-drawing lines. The top rule of the prompt box
@@ -128,17 +156,17 @@ func closingRule(rows []string, first int) int {
 // isPlaceholder reports whether everything after the marker of a prompt is
 // drawn dim, as Claude Code draws the hint in an empty box, over however many
 // rows it wraps onto.
-func isPlaceholder(rows []string) bool {
-	return dimAfterMarker(strings.Join(rows, "\n"))
+func (s Style) isPlaceholder(rows []string) bool {
+	return dimAfterMarker(strings.Join(rows, "\n"), s.Marker, s.GreyHint)
 }
 
-func dimAfterMarker(row string) bool {
+func dimAfterMarker(row string, marker rune, grey bool) bool {
 	dim, afterMarker, sawText := false, false, false
 	for i := 0; i < len(row); {
 		if row[i] == ansi.ESC {
 			n, params, isSGR := escape(row[i:])
 			if isSGR {
-				dim = applySGR(dim, params)
+				dim = applySGR(dim, params, grey)
 			}
 			i += n
 			continue
@@ -147,7 +175,7 @@ func dimAfterMarker(row string) bool {
 		i += size
 		switch {
 		case !afterMarker:
-			afterMarker = r == '❯'
+			afterMarker = r == marker
 		case unicode.IsSpace(r):
 		case !dim:
 			return false
@@ -190,7 +218,7 @@ func escape(s string) (int, string, bool) {
 }
 
 // applySGR returns whether text is dim after the attributes in params.
-func applySGR(dim bool, params string) bool {
+func applySGR(dim bool, params string, grey bool) bool {
 	fields := strings.Split(params, ";")
 	for i := 0; i < len(fields); i++ {
 		switch fields[i] {
@@ -198,6 +226,10 @@ func applySGR(dim bool, params string) bool {
 			dim = false
 		case "2":
 			dim = true
+		case "90", "39":
+			if grey { // grey is the hint's dim; the default color ends it
+				dim = fields[i] == "90"
+			}
 		case "38", "48", "58":
 			// A color follows: 5;n, or 2;r;g;b. WezTerm writes it with
 			// colons instead, as one field.

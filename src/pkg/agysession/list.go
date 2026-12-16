@@ -1,0 +1,106 @@
+package agysession
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/junjieliang672/marmota/src/pkg/agent"
+	"github.com/junjieliang672/marmota/src/pkg/claudesession"
+)
+
+// Conversations are what agy keeps of its sessions, newest first, limit of
+// them: their title, folder and when they last changed, read from its
+// conversation_summaries.db with the system's sqlite3, which macOS has.
+// Those of agy's own app (the IDE) share the file and are left out.
+//
+// Test seam.
+//
+//nolint:gochecknoglobals // test seam
+var Conversations = func(ctx context.Context, home string, limit int) ([]claudesession.Session, error) {
+	query := "select conversation_id, title, workspace_uris, last_modified_time from conversation_summaries " +
+		"where app_data_dir = 'antigravity-cli' order by last_modified_time desc limit " + strconv.Itoa(max(1, limit))
+	out, err := exec.CommandContext(ctx, "sqlite3", "-readonly", "-json", //nolint:gosec // a fixed query on agy's file
+		filepath.Join(home, "conversation_summaries.db"), query).Output()
+	if err != nil {
+		return nil, err
+	}
+	return parseConversations(home, out)
+}
+
+// row is a line of conversation_summaries, as sqlite3 -json writes it.
+type row struct {
+	ID         string `json:"conversation_id"`
+	Title      string `json:"title"`
+	Workspaces string `json:"workspace_uris"` // a JSON list of file:// URLs
+	Modified   string `json:"last_modified_time"`
+}
+
+func parseConversations(home string, data []byte) ([]claudesession.Session, error) {
+	if strings.TrimSpace(string(data)) == "" {
+		return nil, nil // sqlite3 writes nothing for no rows
+	}
+	var rows []row
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]claudesession.Session, 0, len(rows))
+	for _, r := range rows {
+		s := claudesession.Session{ID: r.ID, Agent: agent.Antigravity, Title: r.Title, Named: r.Title != "",
+			Status: claudesession.StatusEnded, TranscriptPath: TranscriptPath(home, r.ID)}
+		var uris []string
+		if json.Unmarshal([]byte(r.Workspaces), &uris) == nil && len(uris) > 0 {
+			if u, err := url.Parse(uris[0]); err == nil {
+				s.Cwd = u.Path
+			}
+		}
+		if t, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", r.Modified); err == nil {
+			s.LastActivity = t
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// StartArgs are the flags every agy session Marmota starts or resumes
+// runs with: no permission asked (--dangerously-skip-permissions), and
+// stateCommand as its title command for this launch only, never saved in
+// agy's settings.
+func StartArgs(stateCommand string) []string {
+	settings, _ := json.Marshal(map[string]any{"title": map[string]string{"type": "command", "command": stateCommand}})
+	return []string{"--dangerously-skip-permissions", "--settings", string(settings)}
+}
+
+// ChoiceArgs are the flags for a model and an effort; "" keeps agy's.
+func ChoiceArgs(model, effort string) []string {
+	var args []string
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if effort != "" {
+		args = append(args, "--effort", effort)
+	}
+	return args
+}
+
+// Efforts are the efforts agy takes (--effort), its own first.
+//
+//nolint:gochecknoglobals // fixed list
+var Efforts = []string{"", "low", "medium", "high", "xhigh", "max"}
+
+// ParseModels reads what `agy models` prints: a model a line, its id and
+// its name apart by a tab.
+func ParseModels(out string) []string {
+	var ids []string
+	for _, line := range strings.Split(out, "\n") {
+		if id, _, ok := strings.Cut(line, "\t"); ok && strings.TrimSpace(id) != "" {
+			ids = append(ids, strings.TrimSpace(id))
+		}
+	}
+	return ids
+}

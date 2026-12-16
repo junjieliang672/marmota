@@ -63,6 +63,22 @@ func TestPlaceholderIsDimText(t *testing.T) {
 	assert.Equal(t, "fix it", box("❯\u00a0\x1b[38;2;2;2;2mfix it").Text)
 }
 
+// agy's box, as agy 1.5.31 draws it: "> " in blue between two rules, a hint
+// in grey while it is empty, and nothing at all after "> " at other times.
+func TestAgysPromptBox(t *testing.T) {
+	agy := Style{Marker: '>', Space: " ", GreyHint: true}
+	rule := "\x1b[90m" + strings.Repeat("─", 60) + "\x1b[39m"
+	screen := func(row string) string {
+		return "\x1b[1m\x1b[34m> an earlier prompt\x1b[39m\x1b[22m\n  its reply\n" + rule + "\n" + row + "\n" + rule +
+			"\n? for shortcuts"
+	}
+	hint := screen("\x1b[94m>\x1b[39m \x1b[90mAuto mode: edits & safe commands auto-approved\x1b[39m")
+	assert.Equal(t, Box{Shown: true}, agy.Read(hint), "the hint is no text")
+	assert.Equal(t, Box{Shown: true}, agy.Read(screen("\x1b[94m>\x1b[39m")), "the marker alone is empty")
+	assert.Equal(t, Box{Shown: true, Text: "ab"}, agy.Read(screen("\x1b[94m>\x1b[39m ab")))
+	assert.False(t, Read(hint).Shown, "Claude Code's marker isn't agy's")
+}
+
 func TestHolds(t *testing.T) {
 	exactly, within := Holds("/rename fix the\nsidebar", "/rename fix the sidebar")
 	assert.True(t, exactly, "however the box wraps it")

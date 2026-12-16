@@ -162,8 +162,9 @@ type claudeSessionsSnapshotMsg struct {
 	// panes known before stay.
 	panesListed bool
 	layoutGen   int
-	// codex are Codex's sessions, merged in once the panes are known.
-	codex []claudesession.Session
+	// codex are Codex's sessions, merged in once the panes are known; agy
+	// Antigravity's running ones, each in its window.
+	codex, agy []claudesession.Session
 	// starting are the sessions in this computer's Marmota windows that
 	// Claude Code doesn't list yet.
 	starting []claudesession.Session
@@ -242,6 +243,9 @@ func (m *model) localSessionsRefreshCmd() tea.Cmd {
 		msg.codex = collectCodexSessions(codexsession.Options{Home: codexDir, Tracker: codexTracker,
 			Since: opts.Since, Folders: snap.Folders, Include: opts.Include})
 		noteSlow("list sessions", "Codex's", start)
+		start = time.Now()
+		msg.agy = collectAgySessions()
+		noteSlow("list sessions", "Antigravity's", start)
 		if remote {
 			start = time.Now()
 			msg.starting = localStartingSessions(snap.Live)
@@ -292,6 +296,7 @@ func (m *model) applyClaudeSessionsSnapshot(msg claudeSessionsSnapshotMsg) tea.C
 		m.claude.panes = msg.panes
 	}
 	m.mergeCodexSessions(msg.codex)
+	m.claude.snapshot.Live = append(m.claude.snapshot.Live, withoutTemporary(msg.agy)...)
 	for _, s := range withoutTemporary(msg.starting) {
 		if _, askStarted := m.ask.starts[s.ID]; !askStarted { // the Ask box shows its own
 			m.claude.snapshot.Live = append(m.claude.snapshot.Live, s)

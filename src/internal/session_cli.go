@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/junjieliang672/marmota/src/pkg/agent"
+	"github.com/junjieliang672/marmota/src/pkg/agysession"
 	"github.com/junjieliang672/marmota/src/pkg/claudeask"
 	"github.com/junjieliang672/marmota/src/pkg/claudesession"
 	"github.com/junjieliang672/marmota/src/pkg/codexsession"
@@ -68,10 +69,14 @@ func SessionStart(o SessionStartOptions) (StartedSession, error) {
 	if o.Temporary && strings.TrimSpace(o.On) != "" {
 		return StartedSession{}, errors.New("a temporary session starts on this computer only: leave --on out")
 	}
-	if who == agent.Codex {
+	switch who {
+	case agent.Codex:
 		started, err := sessionStartCodex(o)
 		started.Agent = string(agent.Codex)
 		return started, err
+	case agent.Antigravity:
+		return sessionStartAgy(o)
+	case agent.Claude:
 	}
 	host := ""
 	if strings.TrimSpace(o.On) != "" {
@@ -176,6 +181,9 @@ func SessionList(local bool) ([]ListedSession, map[string]error) {
 	for _, s := range withoutTemporary(localCodexSessions()) {
 		add(s)
 	}
+	for _, s := range withoutTemporary(collectAgySessions()) {
+		add(s)
+	}
 	if local {
 		return out, nil
 	}
@@ -274,6 +282,10 @@ func SessionSend(id, text string) error {
 	if s, ok := codexSessionByID(id); ok {
 		return codexSend(codexHome(), s.ID, text, codexsession.TurnOptions{})
 	}
+	if _, pane, ok := agySessionByID(id); ok {
+		_, err := sendToPrompt(pane, text, agyKeys)
+		return err
+	}
 	_, pane, err := findTmuxSession(id)
 	if err != nil {
 		return err
@@ -324,6 +336,14 @@ func SessionRead(w io.Writer, id string, turns int) error {
 			return err
 		}
 		writeTurns(w, conv, "codex")
+		return nil
+	}
+	if s, _, ok := agySessionByID(id); ok {
+		conv, err := agysession.Conversation(s.TranscriptPath, turns)
+		if err != nil {
+			return err
+		}
+		writeTurns(w, conv, "agy")
 		return nil
 	}
 	_, _, _, transcript, err := sessionByID(id)

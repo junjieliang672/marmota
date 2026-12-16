@@ -33,6 +33,9 @@ func initGlobals() {
 }
 
 func TestMain(m *testing.M) {
+	// The prompt's text is checked as it shows for two agents, Claude Code
+	// first; TestAgyOpensAntigravity has all three.
+	agent.UseOrder(agent.Claude, agent.Codex)
 	for env, val := range testEnvValues {
 		err := os.Setenv(env, val)
 		if err != nil {

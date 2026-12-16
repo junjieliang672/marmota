@@ -18,22 +18,23 @@ import (
 func sessionCommand() *cli.Command {
 	return &cli.Command{
 		Name: "session",
-		Usage: "Start, list, write to and read Claude Code and Codex sessions in Marmota's tmux, here or (Claude " +
-			"Code's) on another computer",
+		Usage: "Start, list, write to and read Claude Code, Codex and Antigravity sessions in Marmota's tmux, " +
+			"here or (Claude Code's) on another computer",
 		Commands: []*cli.Command{
 			{
 				Name:      "start",
 				Usage:     "Start a session; it shows in Marmota's Sessions box, unless it is --temporary",
 				ArgsUsage: "[-- PROMPT]",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "agent", Usage: "cc for Claude Code (default), co for Codex, which " +
-						"starts on this computer only"},
+					&cli.StringFlag{Name: "agent", Usage: "cc for Claude Code (default), co for Codex, ag for " +
+						"Antigravity (agy, which needs a PROMPT); Codex and Antigravity start on this computer only"},
 					&cli.StringFlag{Name: "on", Usage: `how to reach the computer, such as "ssh me@host" or ` +
 						`"corp ssh gpu-1 --"; this computer when not given. Marmota remembers it`},
 					&cli.StringFlag{Name: "cwd", Usage: "the folder to work in, ~ for that computer's home " +
 						"(default: here, the current folder; there, home)"},
 					&cli.StringFlag{Name: "model", Usage: "the agent's --model"},
-					&cli.StringFlag{Name: "effort", Usage: "Claude Code's --effort; Codex's effort, medium when not given"},
+					&cli.StringFlag{Name: "effort", Usage: "Claude Code's and agy's --effort; Codex's effort, " +
+						"medium when not given"},
 					&cli.StringFlag{Name: "permission-mode", Usage: "bypassPermissions (default), acceptEdits, auto, " +
 						"plan or default; Codex runs in its nearest to each"},
 					&cli.BoolFlag{Name: "temporary", Usage: "a session for the program that runs this, as the " +
