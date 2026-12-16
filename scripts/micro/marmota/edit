@@ -17,6 +17,14 @@ if ! command -v micro > /dev/null 2>&1; then
         fi
     done
 fi
+# The shell's job control (set -m, below) hands the terminal to micro through
+# stderr. agy opens the editor with its stderr on agy's log file: micro was
+# then put in a process group that never had the terminal and stopped at
+# once, agy waiting on it for good. Stderr is the terminal then, as Claude
+# Code has it.
+if [ ! -t 2 ] && [ -t 0 ] && (: > /dev/tty) 2> /dev/null; then
+    exec 2> /dev/tty
+fi
 # Opened on one file from a session in Marmota's tmux, as its prompt on
 # ctrl+G: micro starts where the prompt's cursor was, not at the file's start,
 # and when it closes the prompt's cursor goes where micro's was. The session
