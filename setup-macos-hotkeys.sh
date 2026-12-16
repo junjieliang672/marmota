@@ -1023,15 +1023,25 @@ do
     { '-', 'CTRL', '\x1bh', wezterm.action.DecreaseFontSize },
     { '-', 'CTRL|SHIFT', '\x1bH', wezterm.action.DecreaseFontSize },
   }
-  -- In Claude Code's input box, option+backspace deletes the word before
-  -- the cursor and option+delete (fn+option+backspace) the one after it:
-  -- the words option+← → move by there, also inside a Chinese sentence.
-  -- These are the keys Claude Code does that for (alt+backspace, alt+D).
-  -- For ctrl+W, which option+backspace is often set to send, it deletes
-  -- back to a space, a whole sentence in Chinese.
-  local claude_keys = {
+  -- In a session's prompt, whichever agent's (Claude Code, Codex, agy, or
+  -- any program Marmota's tmux runs), the Mac keys of a text field send the
+  -- keys every one of them knows for that, a shell's (readline's). Moving
+  -- and deleting by word then go by the system's words in a line of
+  -- Chinese, Japanese or Korean, which Marmota's tmux sees to for every
+  -- session alike (y prompt-word): each agent's own rule takes a whole
+  -- sentence for one word, and ctrl+W, which option+backspace is often set
+  -- to send, deletes back to a space.
+  local agent_keys = {
+    { 'Backspace', 'CMD', '\x15' }, -- delete to the line's start (ctrl+U)
+    { 'Delete', 'CMD', '\x0b' }, -- delete to its end (ctrl+K)
+    { 'LeftArrow', 'CMD', '\x01' }, -- to the line's start (ctrl+A)
+    { 'RightArrow', 'CMD', '\x05' }, -- to its end (ctrl+E)
+    -- delete the word before the cursor (alt+backspace), and after it (alt+D)
     { 'Backspace', 'OPT', '\x1b\x7f', wezterm.action.SendKey { key = 'Backspace', mods = 'ALT' } },
     { 'Delete', 'OPT', '\x1bd', wezterm.action.SendKey { key = 'Delete', mods = 'ALT' } },
+    -- a word back (alt+B) and on (alt+F)
+    { 'LeftArrow', 'OPT', '\x1bb', wezterm.action.SendKey { key = 'LeftArrow', mods = 'ALT' } },
+    { 'RightArrow', 'OPT', '\x1bf', wezterm.action.SendKey { key = 'RightArrow', mods = 'ALT' } },
   }
   local function mods_of(mods)
     local set = {}
@@ -1091,19 +1101,41 @@ do
   local function in_editor(pane)
     return program_of(pane) == 'micro'
   end
-  -- Claude Code runs as claude, as claude.exe when npm installed it, or
-  -- under its version's number, as its own installer names the program.
-  local function in_claude(pane)
+  -- An agent runs a session's prompt in a pane that shows Marmota's tmux,
+  -- whatever the agent: its program is a tmux client started on Marmota's
+  -- config, where every session Marmota starts runs. By itself in a pane an
+  -- agent is known by name: Claude Code as claude, as claude.exe when npm
+  -- installed it, or under its version's number, as its own installer
+  -- names the program; agy; Codex, under node when npm installed it. An
+  -- editor keeps keys of its own: micro Marmota's, vim its own.
+  local editors = { micro = true, vi = true, vim = true, nvim = true }
+  local agents = { claude = true, ['claude.exe'] = true, codex = true, agy = true }
+  local function in_agent(pane)
     local name = program_of(pane)
-    return name == 'claude' or name == 'claude.exe' or name:match('^%d+%.%d+%.%d+$') ~= nil
+    if editors[name] then
+      return false
+    end
+    if agents[name] or name:match('^%d+%.%d+%.%d+$') then
+      return true
+    end
+    local found, info = pcall(function()
+      return pane:get_foreground_process_info()
+    end)
+    local argv = found and info and info.argv or {}
+    for i, word in ipairs(argv) do
+      if word == '-f' and (argv[i + 1] or ''):match('/marmota/tmux%.conf$') then
+        return true
+      end
+    end
+    return name == 'node' and (argv[2] or ''):match('codex[^/]*$') ~= nil
   end
   config.keys = config.keys or {}
   local bound_keys = {}
   for _, k in ipairs(editor_keys) do
     bound_keys[#bound_keys + 1] = { k, in_editor }
   end
-  for _, k in ipairs(claude_keys) do
-    bound_keys[#bound_keys + 1] = { k, in_claude }
+  for _, k in ipairs(agent_keys) do
+    bound_keys[#bound_keys + 1] = { k, in_agent }
   end
   for _, each in ipairs(bound_keys) do
     local k, there = each[1], each[2]

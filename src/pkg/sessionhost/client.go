@@ -107,6 +107,19 @@ set -g bell-action none
 # as the key is pressed, and the key goes on to the session: the editor opens
 # where the cursor was (y prompt-cursor, asked by scripts/micro/marmota/edit).
 bind-key -n C-g set-option -pF ` + CursorOption + ` "#{cursor_x} #{cursor_y}" \; capture-pane -b ` + PromptBuffer + ` \; send-keys C-g
+# Moving and deleting by word in a session's prompt (option+← →,
+# option+backspace and option+delete, as WezTerm sends them, or the arrows
+# with alt) go by the system's words in a line of Chinese, Japanese or
+# Korean, whatever the agent: each agent's own rule takes a whole sentence
+# for one word (y prompt-word). Elsewhere the key reaches the session as it
+# came, and so it does when no y is known here.
+bind-key -n M-BSpace run-shell "#{q:` + binOption + `} prompt-word M-BSpace #{pane_id} #{cursor_x} #{cursor_y} #{q:pane_current_command} >/dev/null 2>&1 || tmux send-keys -t #{pane_id} M-BSpace"
+bind-key -n M-d run-shell "#{q:` + binOption + `} prompt-word M-d #{pane_id} #{cursor_x} #{cursor_y} #{q:pane_current_command} >/dev/null 2>&1 || tmux send-keys -t #{pane_id} M-d"
+bind-key -n M-DC run-shell "#{q:` + binOption + `} prompt-word M-DC #{pane_id} #{cursor_x} #{cursor_y} #{q:pane_current_command} >/dev/null 2>&1 || tmux send-keys -t #{pane_id} M-DC"
+bind-key -n M-b run-shell "#{q:` + binOption + `} prompt-word M-b #{pane_id} #{cursor_x} #{cursor_y} #{q:pane_current_command} >/dev/null 2>&1 || tmux send-keys -t #{pane_id} M-b"
+bind-key -n M-f run-shell "#{q:` + binOption + `} prompt-word M-f #{pane_id} #{cursor_x} #{cursor_y} #{q:pane_current_command} >/dev/null 2>&1 || tmux send-keys -t #{pane_id} M-f"
+bind-key -n M-Left run-shell "#{q:` + binOption + `} prompt-word M-Left #{pane_id} #{cursor_x} #{cursor_y} #{q:pane_current_command} >/dev/null 2>&1 || tmux send-keys -t #{pane_id} M-Left"
+bind-key -n M-Right run-shell "#{q:` + binOption + `} prompt-word M-Right #{pane_id} #{cursor_x} #{cursor_y} #{q:pane_current_command} >/dev/null 2>&1 || tmux send-keys -t #{pane_id} M-Right"
 `
 
 const (

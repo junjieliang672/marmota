@@ -46,6 +46,7 @@ func Run(content embed.FS) {
 			sessionCommand(),
 			wordsCommand(),
 			promptCursorCommand(),
+			promptWordCommand(),
 			agyStateCommand(),
 			{
 				Name:    "path-list",

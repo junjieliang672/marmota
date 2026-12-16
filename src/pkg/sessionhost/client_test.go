@@ -361,6 +361,60 @@ func TestCtrlGKeepsTheCursorAndTheScreenForTheEditor(t *testing.T) {
 	assert.Equal(t, []string{"> first row", "  second row"}, screen[:2], "the screen as it was")
 }
 
+// option+backspace, and each key that moves or deletes by word, pressed in a
+// session's window, is y's (y prompt-word), told the key, the pane, the
+// cursor and the program. Without a y that answers it, the key reaches the
+// session as it came.
+func TestWordKeysGoToYThenOnAsTheyCame(t *testing.T) {
+	c := localClient(t)
+	dir := t.TempDir()
+	args := dir + "/args"
+	answers := dir + "/y"
+	require.NoError(t, os.WriteFile(answers, []byte("#!/bin/sh\necho \"$@\" >> "+args+"\n"), 0o700)) //nolint:gosec // a script
+	fails := dir + "/y-fails"
+	require.NoError(t, os.WriteFile(fails, []byte("#!/bin/sh\nexit 1\n"), 0o700)) //nolint:gosec // a script
+
+	press := func(name, key, bin string) string {
+		out := dir + "/" + name
+		w, err := c.Start(agent.Claude.Window(name), dir,
+			`printf '> 你好'; stty raw -echo; head -c 1 > `+out+"; sleep 30")
+		require.NoError(t, err)
+		waitFor(t, "the prompt", func() bool {
+			screen, _ := c.Capture(w.PaneID)
+			return strings.Contains(screen, "你好")
+		})
+		time.Sleep(300 * time.Millisecond) // raw mode is on
+		_, err = c.Command("set-option -g " + binOption + " " + Quote(bin))
+		require.NoError(t, err)
+		_, err = c.Command("select-window -t " + Quote(w.PaneID))
+		require.NoError(t, err)
+		clients, err := c.Command("list-clients -F '#{client_name}'")
+		require.NoError(t, err)
+		require.NotEmpty(t, clients)
+		_, err = c.Command("send-keys -K -c " + Quote(clients[0]) + " " + key)
+		require.NoError(t, err)
+		return w.PaneID
+	}
+
+	pane := press("asks", "M-BSpace", answers)
+	waitFor(t, "y asked", func() bool {
+		got, _ := os.ReadFile(args)
+		return len(got) > 0
+	})
+	got, _ := os.ReadFile(args)
+	fields := strings.Fields(string(got))
+	require.Len(t, fields, 6, "the key, the pane, the cursor's column and row, the program")
+	assert.Equal(t, []string{"prompt-word", "M-BSpace", pane, "6", "0"}, fields[:5])
+
+	press("goes-on", "M-b", fails)
+	waitFor(t, "the key in the program", func() bool {
+		got, _ := os.ReadFile(dir + "/goes-on")
+		return len(got) == 1
+	})
+	got, _ = os.ReadFile(dir + "/goes-on")
+	assert.Equal(t, "\x1b", string(got), "alt+b reaches the session")
+}
+
 func TestKeysAreSentByTheirNames(t *testing.T) {
 	assert.Equal(t, []keyPart{{text: []byte("hi")}, {key: "Down"}, {key: "Enter"}, {key: "C-s"},
 		{text: []byte("a\nb")}, {key: "Escape"}, {text: []byte("x")}},
