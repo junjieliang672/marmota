@@ -38,6 +38,9 @@ type fakeClaudePane struct {
 	history []string // the box before each paste, for ctrl+_
 	sent    []string
 	keys    []string // everything typed into the pane, in order
+	// agy draws agy's box instead, and for a question agy's whether to
+	// trust the folder, which enter answers.
+	agy bool
 }
 
 // newFakeClaudePane plays the session in pane 20, beside Marmota in the
@@ -98,6 +101,9 @@ func (f *fakeClaudePane) state() (string, *string, []string) {
 func (f *fakeClaudePane) screen() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.agy {
+		return f.agyScreen()
+	}
 	rule := "\x1b[38:2::138:138:138m" + strings.Repeat("─", 60) + "\r"
 	var b strings.Builder
 	b.WriteString("\x1b[38:2::215:119:87m ▐▛███▛█   \x1b[0;1mClaude Code\x1b[0m v2.1.318\r\n\r\n")
@@ -128,6 +134,22 @@ func (f *fakeClaudePane) screen() string {
 	return b.String()
 }
 
+// agyScreen is what agy 1.5.31 draws: its question whether to trust the
+// folder, or its box, "> " between two rules.
+func (f *fakeClaudePane) agyScreen() string {
+	if f.question {
+		return "Accessing workspace:\n\n/w/web/src\n\nDo you trust the contents of this project?\n\n" +
+			"> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm\n"
+	}
+	rule := "\x1b[90m" + strings.Repeat("─", 60) + "\x1b[39m"
+	row := "\x1b[94m>\x1b[39m \x1b[90mAuto mode: edits & safe commands auto-approved\x1b[39m"
+	if f.input != "" {
+		lines := strings.Split(f.input, "\n")
+		row = "\x1b[94m>\x1b[39m " + strings.Join(lines, "\n  ")
+	}
+	return "Antigravity CLI 1.5.31\n\n" + rule + "\n" + row + "\n" + rule + "\n? for shortcuts"
+}
+
 func (f *fakeClaudePane) paste(text string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -150,6 +172,7 @@ func (f *fakeClaudePane) press(keys string) {
 	defer f.mu.Unlock()
 	f.keys = append(f.keys, fmt.Sprintf("key:%q", keys))
 	if f.question {
+		f.question = !f.agy || keys != claudeKeyEnter // agy's trust question: yes
 		return
 	}
 	switch keys {

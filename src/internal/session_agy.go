@@ -78,6 +78,15 @@ func sessionStartAgy(o SessionStartOptions) (StartedSession, error) {
 	for deadline := time.Now().Add(agyStartWait); time.Now().Before(deadline); time.Sleep(agyStartPoll) {
 		st := agysession.States(agyStatesDir())[w.PaneID]
 		if st.ConversationID == "" {
+			// agy asks first whether to trust a folder it hasn't been told
+			// to, which only you answer, and drops the -i message after.
+			if screen, err := c.Capture(w.PaneID); err == nil {
+				if question, _ := agyQuestionLines(screen); len(question) > 0 {
+					_ = c.CloseWindow(w.ID)
+					return StartedSession{}, fmt.Errorf("agy asks whether to trust %s first, which only you answer: "+
+						"open agy there once (>agy in Marmota) and answer it, then ask again", tildePath(cwd))
+				}
+			}
 			continue
 		}
 		if o.Temporary {

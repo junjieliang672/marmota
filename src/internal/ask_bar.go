@@ -93,6 +93,13 @@ type askStart struct {
 	listed bool
 	// queued is what you sent it before its first reply, oldest first.
 	queued []askQueued
+	// first is the message it starts with, for an agent that is typed it
+	// once its prompt shows, in firstKeys' box, rather than given it as it
+	// starts: agy drops a message given with -i when it first asks whether
+	// to trust the folder. typingFirst is set while it is typed.
+	first       *askQueued
+	firstKeys   promptKeys
+	typingFirst bool
 	// began is when it was started; agent is the agent it runs in. One that
 	// names its sessions itself, as Codex does, is found once it has: the
 	// first in its folder since began (see the driver's startFound). turn
@@ -405,7 +412,50 @@ func (m *model) applyAskStartTick(msg askStartTickMsg) tea.Cmd {
 		return nil
 	}
 	dialog, asks := startDialog(msg.screen)
-	return tea.Batch(m.watchAskStart(st.id), m.setStartDialog(st, dialog, asks))
+	return tea.Batch(m.watchAskStart(st.id), m.setStartDialog(st, dialog, asks), m.typeFirst(st, msg.screen))
+}
+
+// typeFirst types the message a start begins with into its prompt, once the
+// screen shows the prompt: not while the session asks something first, as
+// whether to trust its folder, which only you answer.
+func (m *model) typeFirst(st *askStart, screen string) tea.Cmd {
+	if st.first == nil || st.typingFirst || !st.firstKeys.box.Read(screen).Shown {
+		return nil
+	}
+	st.typingFirst = true
+	id, paneID, first, keys := st.id, st.paneID, *st.first, st.firstKeys
+	return func() tea.Msg {
+		_, err := sendToPrompt(paneID, first.prompt, keys)
+		return askFirstSentMsg{id: id, first: first, err: err}
+	}
+}
+
+// askFirstSentMsg reports the message a start begins with typed into it.
+type askFirstSentMsg struct {
+	id    string
+	first askQueued
+	err   error
+}
+
+// applyAskFirstSent settles the message a start began with: sent, it is
+// the session's; not, it goes back in the bar with what waited after it,
+// and the session is left as it is, its prompt empty.
+func (m *model) applyAskFirstSent(msg askFirstSentMsg) {
+	st := m.ask.starts[msg.id]
+	if msg.err == nil {
+		if st != nil {
+			st.first, st.typingFirst = nil, false
+		}
+		return
+	}
+	slog.Error("Could not type the new session's first message", "start", msg.id, "error", msg.err)
+	queued := []askQueued{msg.first}
+	folder := ""
+	if st != nil {
+		queued, folder = append(queued, st.queued...), st.folder
+		m.endAskStart(st)
+	}
+	m.giveBackQueued(queued, "Couldn't send to the new session in "+folderName(folder)+": "+msg.err.Error())
 }
 
 // endAskStart stops watching a session the bar started.

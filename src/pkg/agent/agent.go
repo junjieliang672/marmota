@@ -48,6 +48,11 @@ type Info struct {
 	Mark string
 	// Notes is the file it reads a project's notes from: "CLAUDE.md".
 	Notes string
+	// RemoteControl is the flag that starts a session of it with Remote
+	// Control, to follow and answer from a phone or the web: what the
+	// command prompt's `<command> rc` adds. "" for an agent whose sessions
+	// can't be given it as they start (Codex: its server has it or not).
+	RemoteControl string
 }
 
 // registry is every agent, in the order the Ask box's tab goes through
@@ -58,6 +63,7 @@ var registry = []Info{
 	{
 		ID: Antigravity, Name: "Antigravity", Words: []string{"agy", "antigravity"},
 		Color: "#c099ff", RowColor: "\x1b[38;5;141m", Mark: "✦", Notes: "GEMINI.md",
+		RemoteControl: "--remote-control",
 	},
 	{
 		ID: Codex, Name: "Codex", Words: []string{"codex"},
@@ -66,6 +72,7 @@ var registry = []Info{
 	{
 		ID: Claude, Name: "Claude Code", Words: []string{"claude", "claude-code"},
 		Color: "#f0a07a", RowColor: "\x1b[38;5;209m", Mark: "✳", Notes: "CLAUDE.md",
+		RemoteControl: "--remote-control",
 	},
 }
 

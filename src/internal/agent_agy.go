@@ -48,15 +48,18 @@ func (agyDriver) newStartID() string {
 	return "agy-start-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
-// startSession starts agy in a hidden window with the question as its first
-// prompt (-i); id names the start until agy names the session.
+// startSession starts agy in a hidden window, and types the question in as
+// its first message once agy shows its prompt (typeFirst): given with -i,
+// agy 1.5.31 drops it when it first asks whether to trust the folder, which
+// it asks of every folder it hasn't been told to trust, a repository's
+// subfolders too. id names the start until agy names the session.
 func (agyDriver) startSession(m *model, folder, id, question string) (tea.Cmd, error) {
 	home, _ := os.UserHomeDir()
 	prompt := claudeask.Prompt(question, m.agentAskContext(agent.Antigravity), home)
 	c := &m.sessions.composer
 	model, effort := c.Choices()
 	args := append(agysession.StartArgs(agyStateCommand()), agysession.ChoiceArgs(model, effort)...)
-	paneID, err := m.launchParkedAgent(folder, agyCommand(append(args, "-i", prompt)...), agent.Antigravity, "")
+	paneID, err := m.launchParkedAgent(folder, agyCommand(args...), agent.Antigravity, "")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +67,8 @@ func (agyDriver) startSession(m *model, folder, id, question string) (tea.Cmd, e
 		m.ask.starts = make(map[string]*askStart)
 	}
 	m.ask.starts[id] = &askStart{id: id, paneID: paneID, folder: folder, title: oneLine(c.Value()),
-		began: time.Now(), agent: agent.Antigravity}
+		began: time.Now(), agent: agent.Antigravity, firstKeys: agyKeys,
+		first: &askQueued{prompt: prompt, draft: c.Value(), mentions: c.Mentions()}}
 	m.flashClaude("Started a background session in " + folderName(folder))
 	return m.watchAskStart(id), nil
 }
@@ -100,8 +104,15 @@ func (agyDriver) sendQueued(_ *model, title string, st *askStart) tea.Cmd {
 	}
 }
 
+// resumeCommand resumes s, with Remote Control when it runs with it, as
+// when = starts it again in another folder: agy doesn't keep whether an
+// ended one had it.
 func (agyDriver) resumeCommand(s claudesession.Session) string {
-	return agyCommand(append([]string{"--conversation", s.ID}, agysession.StartArgs(agyStateCommand())...)...)
+	args := append([]string{"--conversation", s.ID}, agysession.StartArgs(agyStateCommand())...)
+	if s.RemoteControl {
+		args = append(args, agent.Get(agent.Antigravity).RemoteControl)
+	}
+	return agyCommand(args...)
 }
 
 func (agyDriver) resumeWithCommand(s claudesession.Session, model, effort, prompt string) string {
@@ -110,8 +121,13 @@ func (agyDriver) resumeWithCommand(s claudesession.Session, model, effort, promp
 	return agyCommand(append(args, "-i", prompt)...)
 }
 
+// forkCommand: Marmota doesn't fork an agy session. agy can (tried with
+// 1.5.31): a window that resumes the conversation and is typed /fork into
+// goes on as a copy, the original untouched; agy has no --worktree, so
+// Marmota would make the worktree, and agy asks to trust each new folder.
+// Left out on 2026-12-16, as not wanted.
 func (agyDriver) forkCommand(claudesession.Session) (string, error) {
-	return "", errors.New("forking an Antigravity session happens inside it only: /fork there")
+	return "", errors.New("an Antigravity session isn't forked from Marmota: /fork in it switches it to a copy")
 }
 
 func (agyDriver) forked(*model, claudesession.Session, int) {}
@@ -150,11 +166,6 @@ func (agyDriver) stopWithoutPane(claudesession.Session) error {
 	return errors.New("it runs in no window Marmota knows")
 }
 
-func (agyDriver) move(m *model, _ claudesession.Session, _ claudeMovedMsg) tea.Cmd {
-	m.flashClaude("Antigravity can't move a session to another folder")
-	return nil
-}
-
 func (agyDriver) incremental() bool { return false }
 
 func (agyDriver) mention(claudesession.Session) (string, bool) { return "", false }
@@ -174,16 +185,12 @@ func (agyDriver) rename(m *model, s claudesession.Session, name string) tea.Cmd 
 	}
 }
 
-func (agyDriver) renameEnded(claudesession.Session, string) error {
-	return errors.New("an Antigravity session is renamed while it runs: resume it first")
-}
-
 func (agyDriver) editTools() string { return "Antigravity's write_file or edit_file tools" }
 
 // diffView shows a file's changes as agy's tool calls made them: it keeps
 // no copy of a file from before.
 func (agyDriver) diffView(_ string, ref touchedSessionRef, path string, width int) diffView {
-	summary, _ := agysession.Read(ref.transcript)
+	summary, _ := agysession.ReadKept(ref.transcript)
 	return codexDiffView(path, summary.Changes[path], width)
 }
 

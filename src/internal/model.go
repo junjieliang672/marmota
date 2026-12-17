@@ -323,6 +323,9 @@ func (m *model) handleOwnMsg(msg tea.Msg) (tea.Cmd, bool) {
 	case claudeRenamedMsg:
 		m.applyClaudeRenamed(msg)
 		return nil, true
+	case endedRenamedMsg:
+		m.applyEndedRenamed(msg)
+		return nil, true
 
 	case claudeQuestionMsg:
 		return m.applyClaudeQuestion(msg), true
@@ -338,6 +341,9 @@ func (m *model) handleOwnMsg(msg tea.Msg) (tea.Cmd, bool) {
 
 	case askStartTickMsg:
 		return m.applyAskStartTick(msg), true
+	case askFirstSentMsg:
+		m.applyAskFirstSent(msg)
+		return nil, true
 
 	case filePreviewDocMsg:
 		m.fileModel.filePreview.SetDoc(msg.location, msg.width, msg.doc, msg.docWidth)
@@ -934,11 +940,12 @@ func (m *model) applyShellCommandAction(shellCommand string) {
 
 // launchAgent starts an agent in the focused panel's folder and shows it
 // beside Marmota, with the keyboard in it: the command prompt's command for
-// it. remoteControl, for Claude Code, gives the session Remote Control.
+// it. remoteControl gives the session Remote Control, for an agent that has
+// a flag for it (agent.Info's RemoteControl).
 func (m *model) launchAgent(id agent.ID, remoteControl bool) (string, error) {
 	command, message := driverOf(id).launchCommand(), id.Name()+" launched in new pane"
-	if remoteControl {
-		command += " --remote-control"
+	if flag := agent.Get(id).RemoteControl; remoteControl && flag != "" {
+		command += " " + flag
 		message = id.Name() + " (Remote Control) launched in new pane"
 	}
 	return m.launchVisibleAgent(m.fileModel.filePanels[m.filePanelFocusIndex].location, command, id, message,

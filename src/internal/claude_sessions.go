@@ -107,6 +107,9 @@ type claudeSessionsState struct {
 	unread      map[string]bool
 	inflight    bool
 	loaded      bool
+	// agyMoves are the agy sessions = moves once they are done replying,
+	// by the pane each runs in (agy_move.go).
+	agyMoves map[int]claudeMovedMsg
 	// folder is the folder the past sessions were listed for.
 	folder string
 	// pendingStop is the session the stop confirmation is about.
@@ -313,7 +316,7 @@ func (m *model) applyClaudeSessionsSnapshot(msg claudeSessionsSnapshotMsg) tea.C
 		slog.Debug("Claude sessions: live list unavailable", "error", msg.snapshot.LiveErr)
 	}
 	cmds := append(m.sessionsChanged(askBarTarget),
-		m.scheduleClaudeSessionsRefresh(), started, m.migrateToTmux())
+		m.scheduleClaudeSessionsRefresh(), started, m.migrateToTmux(), m.settleAgyMoves())
 	if touched := m.claudeTouchedSummary(); touched != m.claude.touched {
 		m.claude.touched = touched
 		cmds = append(cmds, scheduleGitRefresh(m))
@@ -722,6 +725,9 @@ type claudeMovedMsg struct {
 	// asks is set when the session asks first whether to work in a folder
 	// it hasn't worked in.
 	asks bool
+	// restarted is set when the agent was started again in the folder, as
+	// agy is, having no /cd.
+	restarted bool
 	// codexID is the Codex session moved.
 	codexID string
 	err     error
@@ -810,6 +816,8 @@ func (m *model) applyClaudeMoved(msg claudeMovedMsg) {
 		m.flashClaude(msg.title + " asks whether to work in " + where + ": answer it there")
 	case msg.queued:
 		m.flashClaude(msg.title + " moves to " + where + " once it's done replying")
+	case msg.restarted:
+		m.flashClaude("Moved " + msg.title + " to " + where + ": it started again there")
 	default:
 		m.flashClaude("Moved " + msg.title + " to " + where)
 	}

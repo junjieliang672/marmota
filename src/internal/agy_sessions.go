@@ -35,6 +35,10 @@ var (
 	agyBinary = "agy"
 	// agyModelsAsked is set once this run has asked agy for its models.
 	agyModelsAsked atomic.Bool
+	// agyStateBinary is the y that agy runs as its title command: this
+	// one. Tests point it elsewhere: under go test this one is the test
+	// binary, which a real agy would run, and with it every test.
+	agyStateBinary = os.Executable
 )
 
 const (
@@ -54,7 +58,7 @@ const (
 // agyStateCommand is the title command agy sessions run with: this y,
 // keeping their states for Marmota.
 func agyStateCommand() string {
-	exe, err := os.Executable()
+	exe, err := agyStateBinary()
 	if err != nil {
 		exe = "y"
 	}
@@ -121,12 +125,13 @@ func agySession(w sessionhost.Window, st agysession.State) claudesession.Session
 		ID: st.ConversationID, Agent: agent.Antigravity, Cwd: firstNonEmpty(st.Cwd, w.Cwd), Live: true,
 		Status: st.Status(), RawStatus: st.AgentState, TTY: w.TTY, StartedAt: st.At,
 		TranscriptPath: agysession.TranscriptPath(agyHome(), st.ConversationID),
+		RemoteControl:  agyRemoteControl(w),
 	}
 	s.Model, s.Effort = st.ModelAndEffort()
 	if st.ToolConfirmationPending {
 		s.PendingTool = "a tool"
 	}
-	summary, err := agysession.Read(s.TranscriptPath)
+	summary, err := agysession.ReadKept(s.TranscriptPath)
 	if err == nil {
 		s.LastPrompt, s.LastActivity, s.EditedFiles = summary.LastPrompt, summary.LastActivity, summary.EditedFiles
 		if n := len(summary.Turns); n > 0 && s.Status == claudesession.StatusIdle {
@@ -141,12 +146,23 @@ func agySession(w sessionhost.Window, st agysession.State) claudesession.Session
 // message, unless the state agy last gave says it works. Its pane is read
 // for what it asks first, such as whether to trust its folder.
 func agyUnnamed(w sessionhost.Window, st agysession.State) claudesession.Session {
-	s := claudesession.Session{ID: w.Name, Agent: agent.Antigravity, Cwd: w.Cwd, Live: true, Starting: true,
-		Status: claudesession.StatusIdle, TTY: w.TTY, StartedAt: st.At}
+	s := claudesession.Session{ID: w.Name, Agent: agent.Antigravity, Cwd: firstNonEmpty(st.Cwd, w.Cwd), Live: true,
+		Starting: true, Status: claudesession.StatusIdle, TTY: w.TTY, StartedAt: st.At,
+		RemoteControl: agyRemoteControl(w)}
 	if st.Status() == claudesession.StatusWorking {
 		s.Status, s.PendingTool = claudesession.StatusWorking, "starting"
 	}
 	return s
+}
+
+// agyRemoteControl reports a window whose agy started with Remote Control:
+// agy's state doesn't say, the command it was started with does.
+func agyRemoteControl(w sessionhost.Window) bool {
+	command, _, _ := strings.Cut(w.Command, " "+shellQuote("-i")+" ") // what follows is the first message
+	flag := agent.Get(agent.Antigravity).RemoteControl
+	return slices.ContainsFunc(strings.Fields(command), func(word string) bool {
+		return strings.Trim(word, "'") == flag
+	})
 }
 
 // withoutAgyStarts leaves out the unnamed agy windows that sessions the Ask
@@ -171,7 +187,7 @@ func (m *model) withoutAgyStarts(sessions []claudesession.Session) []claudesessi
 func agyTitles(sessions []claudesession.Session) {
 	ctx, cancel := context.WithTimeout(context.Background(), agyAskTimeout)
 	defer cancel()
-	kept, err := agysession.Conversations(ctx, agyHome(), agyEndedListed)
+	kept, err := agysession.ConversationsKept(ctx, agyHome(), agyEndedListed)
 	if err != nil {
 		return
 	}
@@ -190,7 +206,7 @@ func agyTitles(sessions []claudesession.Session) {
 func endedAgySessions(running map[string]bool) []claudesession.Session {
 	ctx, cancel := context.WithTimeout(context.Background(), agyAskTimeout)
 	defer cancel()
-	kept, err := agysession.Conversations(ctx, agyHome(), agyEndedListed)
+	kept, err := agysession.ConversationsKept(ctx, agyHome(), agyEndedListed)
 	if err != nil {
 		return nil
 	}

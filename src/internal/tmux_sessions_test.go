@@ -119,6 +119,13 @@ func restoreSeams(t *testing.T) {
 		return sendKeys(id, keys)
 	}
 	t.Cleanup(func() { weztermGetText, weztermSendText, weztermSendKeys = getText, sendText, sendKeys })
+	getHistory := weztermGetHistory
+	setForTest(t, &weztermGetHistory, func(id, rows int) (string, error) {
+		if isTmuxPane(id) {
+			return tmuxGetHistory(id, rows)
+		}
+		return getHistory(id, rows)
+	})
 }
 
 func TestShowingSessionsUsesOnePaneBesideMarmota(t *testing.T) {

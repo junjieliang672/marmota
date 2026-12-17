@@ -82,17 +82,25 @@ func TestDefaultCommandSlice_ClaudeEntry(t *testing.T) {
 	assert.NotContains(t, claudeCmd.usage, "[2|3]")
 }
 
-// agy opens Antigravity, which takes no arguments; the help names it first.
+// agy opens Antigravity, and agy rc one with Remote Control, as for Claude
+// Code; Codex, whose server has Remote Control or not, takes no rc. The help
+// names agy first.
 func TestAgyOpensAntigravity(t *testing.T) {
 	defer agent.UseOrder(agent.Antigravity, agent.Codex, agent.Claude)()
 	action, err := getPromptAction(false, "agy", defaultTestCwd)
 	require.NoError(t, err)
 	assert.Equal(t, common.AgentAction{Agent: agent.Antigravity}, action)
+	action, err = getPromptAction(false, "agy rc", defaultTestCwd)
+	require.NoError(t, err)
+	assert.Equal(t, common.AgentAction{Agent: agent.Antigravity, RemoteControl: true}, action)
 
 	_, err = getPromptAction(false, "agy now", defaultTestCwd)
 	var cmdErr invalidCmdError
 	require.ErrorAs(t, err, &cmdErr)
-	assert.Equal(t, "agy command accepts no arguments; usage: agy", cmdErr.uiMessage())
+	assert.Equal(t, "agy command accepts only 'rc'; usage: agy [rc]", cmdErr.uiMessage())
+	_, err = getPromptAction(false, "codex rc", defaultTestCwd)
+	require.ErrorAs(t, err, &cmdErr)
+	assert.Equal(t, "codex command accepts no arguments; usage: codex", cmdErr.uiMessage())
 
 	_, err = getPromptAction(false, "gem", defaultTestCwd)
 	require.ErrorAs(t, err, &cmdErr)
@@ -102,6 +110,8 @@ func TestAgyOpensAntigravity(t *testing.T) {
 	require.NotEmpty(t, cmds)
 	assert.Equal(t, "agy", cmds[0].command)
 	assert.Contains(t, cmds[0].description, "Open Antigravity beside Marmota, skipping permissions")
+	assert.Contains(t, cmds[0].description, "agy rc: the same, with Remote Control (--remote-control)")
+	assert.NotContains(t, cmds[1].description, "rc:", "Codex has no rc")
 }
 
 func TestGetPromptAction_Claude_ShellModePassthrough(t *testing.T) {

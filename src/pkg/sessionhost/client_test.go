@@ -221,6 +221,55 @@ func TestAWindowIsStartedReadAndTypedInto(t *testing.T) {
 	assert.Empty(t, windows)
 }
 
+// A window says what it was started with, and a program that ends in a pane
+// kept for it is followed by another in the same pane, in another folder:
+// the window and its name stay. Let go again, the pane closes with its
+// program.
+func TestAProgramStartsAgainInTheSamePane(t *testing.T) {
+	c := localClient(t)
+	first, second := t.TempDir(), t.TempDir()
+	command := `echo "ready in $(pwd)"; read l; echo 'it'"'"'s over'`
+	w, err := c.Start(agent.Antigravity.Window("x9"), first, command)
+	require.NoError(t, err)
+	assert.Equal(t, command, w.Command)
+	windows, err := c.Windows()
+	require.NoError(t, err)
+	require.Len(t, windows, 1)
+	assert.Equal(t, command, windows[0].Command)
+	waitFor(t, "the first program", func() bool {
+		screen, _ := c.Capture(w.PaneID)
+		return strings.Contains(screen, "ready in")
+	})
+
+	require.NoError(t, c.KeepOnExit(w.PaneID, true))
+	require.NoError(t, c.SendBytes(w.PaneID, []byte("\r")))
+	waitFor(t, "the first program to end", func() bool {
+		ended, endErr := c.Ended(w.PaneID)
+		return endErr == nil && ended
+	})
+	again := `echo "again in $(pwd)" --remote-control; read l`
+	require.NoError(t, c.Restart(w.PaneID, second, again))
+	require.NoError(t, c.KeepOnExit(w.PaneID, false))
+	waitFor(t, "the second program", func() bool {
+		screen, _ := c.Capture(w.PaneID)
+		return strings.Contains(screen, "again in "+second) || strings.Contains(screen, "again in /private"+second)
+	})
+	windows, err = c.Windows()
+	require.NoError(t, err)
+	require.Len(t, windows, 1)
+	assert.Equal(t, w.PaneID, windows[0].PaneID)
+	assert.Equal(t, "ag-x9", windows[0].Name)
+	assert.Equal(t, again, windows[0].Command)
+
+	require.NoError(t, c.SendBytes(w.PaneID, []byte("\r")))
+	waitFor(t, "the window to close with its program", func() bool {
+		left, listErr := c.Windows()
+		return listErr == nil && len(left) == 0
+	})
+	_, err = c.Ended(w.PaneID)
+	assert.ErrorIs(t, err, ErrNoPane, "tmux itself says nothing of a pane it doesn't have")
+}
+
 func TestAWindowSurvivesItsConnection(t *testing.T) {
 	c := localClient(t)
 	_, err := c.Start(agent.Codex.Window("x1"), t.TempDir(), "sleep 30")

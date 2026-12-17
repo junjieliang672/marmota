@@ -71,6 +71,11 @@ func Record(dir, pane string, r io.Reader) error {
 		return err
 	}
 	s.Pane, s.At = pane, time.Now()
+	return write(dir, s)
+}
+
+// write keeps s as its pane's state, in dir.
+func write(dir string, s State) error {
 	data, err := json.Marshal(s)
 	if err != nil {
 		return err
@@ -78,12 +83,28 @@ func Record(dir, pane string, r io.Reader) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, paneFile(pane))
+	path := filepath.Join(dir, paneFile(s.Pane))
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// Moved records that the session in pane works in cwd now, as Marmota
+// starts it again there: agy says so itself only once its state changes
+// next, which waits for you when it asks whether to trust the folder.
+func Moved(dir, pane, cwd string) error {
+	data, err := os.ReadFile(filepath.Join(dir, paneFile(pane)))
+	if err != nil {
+		return err
+	}
+	var s State
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	s.Cwd = cwd
+	return write(dir, s)
 }
 
 // States are the sessions' last states in dir, by pane.

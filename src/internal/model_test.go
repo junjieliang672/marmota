@@ -124,6 +124,9 @@ func TestMain(m *testing.M) {
 	codexInterrupt = func(string, string) error { return errors.New("tests must not reach Codex") }
 	codexMove = func(string, string, string) error { return errors.New("tests must not reach Codex") }
 	codexBinary = func() string { return "codex" }
+	// An agy runs its title command at each change: never the test binary,
+	// which would run every test again, a real agy among them.
+	agyStateBinary = func() (string, error) { return "/usr/bin/true", nil }
 	terminalNotify = func(string) {} // never write to the terminal the tests run in
 	// Nor write the person's pinned folders, recent files or toggles. Tests
 	// that need these files point them somewhere of their own.

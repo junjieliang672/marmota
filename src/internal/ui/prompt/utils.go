@@ -33,14 +33,15 @@ func getPromptAction(shellMode bool, value string, cwdLocation string) (common.M
 			uiMsg: "Invalid Marmota command : " + promptArgs[0] + " (use " + agentCommands() + ")",
 		}
 	}
+	remoteControl := agent.Get(id).RemoteControl != ""
 	switch {
 	case len(promptArgs) == 1:
 		return common.AgentAction{Agent: id}, nil
-	case len(promptArgs) == 2 && promptArgs[1] == ClaudeRemoteControlArg && id == agent.Claude:
+	case len(promptArgs) == 2 && promptArgs[1] == RemoteControlArg && remoteControl:
 		return common.AgentAction{Agent: id, RemoteControl: true}, nil
-	case id == agent.Claude:
+	case remoteControl:
 		return noAction, invalidCmdError{
-			uiMsg: "claude command accepts only 'rc'; usage: claude [rc]",
+			uiMsg: id.Command() + " command accepts only 'rc'; usage: " + id.Command() + " [rc]",
 		}
 	default:
 		return noAction, invalidCmdError{

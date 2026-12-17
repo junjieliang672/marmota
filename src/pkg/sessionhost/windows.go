@@ -1,6 +1,7 @@
 package sessionhost
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -24,6 +25,10 @@ type Window struct {
 	Height int
 	// Active is set when a client looks at it: a pane beside Marmota.
 	Active bool
+	// Command is the command its program was started with, as Start or
+	// Restart was given it: "agy --remote-control …". "" for a window
+	// started otherwise.
+	Command string
 }
 
 // SessionOf returns the agent and the session id a window's name holds
@@ -33,8 +38,28 @@ func SessionOf(name string) (agent.ID, string, bool) {
 	return agent.OfWindow(name)
 }
 
+// windowFormat is what tmux says of a window: the title last, since a
+// program may put a tab in it.
 const windowFormat = "#{window_id}\t#{window_name}\t#{pane_id}\t#{pane_pid}\t#{pane_current_path}\t" +
-	"#{window_width}\t#{window_height}\t#{window_active_clients}\t#{pane_tty}\t#{pane_title}"
+	"#{window_width}\t#{window_height}\t#{window_active_clients}\t#{pane_tty}\t#{pane_start_command}\t" +
+	"#{pane_title}"
+
+// windowFields is how many fields windowFormat has.
+const windowFields = 11
+
+// parseWindow reads a line of windowFormat.
+func parseWindow(line string) (Window, bool) {
+	f := strings.SplitN(line, "\t", windowFields)
+	if len(f) < windowFields {
+		return Window{}, false
+	}
+	pid, _ := strconv.Atoi(f[3])
+	w, _ := strconv.Atoi(f[5])
+	h, _ := strconv.Atoi(f[6])
+	active, _ := strconv.Atoi(f[7])
+	return Window{ID: f[0], Name: f[1], PaneID: f[2], PID: pid, Cwd: f[4], Width: w, Height: h,
+		Active: active > 0, TTY: f[8], Command: startedCommand(f[9]), Title: f[10]}, true
+}
 
 // Windows lists Marmota's windows that hold a session.
 func (c *Client) Windows() ([]Window, error) {
@@ -44,21 +69,79 @@ func (c *Client) Windows() ([]Window, error) {
 	}
 	out := make([]Window, 0, len(lines))
 	for _, line := range lines {
-		f := strings.SplitN(line, "\t", 10)
-		if len(f) < 10 {
+		w, ok := parseWindow(line)
+		if !ok {
 			continue
 		}
-		if _, _, ok := SessionOf(f[1]); !ok {
+		if _, _, ok := SessionOf(w.Name); !ok {
 			continue
 		}
-		pid, _ := strconv.Atoi(f[3])
-		w, _ := strconv.Atoi(f[5])
-		h, _ := strconv.Atoi(f[6])
-		active, _ := strconv.Atoi(f[7])
-		out = append(out, Window{ID: f[0], Name: f[1], PaneID: f[2], PID: pid, Cwd: f[4],
-			Width: w, Height: h, Active: active > 0, TTY: f[8], Title: f[9]})
+		out = append(out, w)
 	}
 	return out, nil
+}
+
+// startScript is what a window runs to start command in folder cwd: the
+// folder, else home when it is gone, then command with sh.
+func startScript(cwd, command string) string {
+	return `cd ` + dirWord(cwd) + ` 2>/dev/null || cd "$HOME"` + "\n" + startLine + shellQuote(command)
+}
+
+// startLine starts command's line in startScript.
+const startLine = `exec /bin/sh -c `
+
+// startedCommand is the command a window was started with, out of what
+// tmux says it started (#{pane_start_command}): Script's form, quoted, of
+// startScript. "" for a window started otherwise.
+func startedCommand(started string) string {
+	_, rest, ok := strings.Cut(started, "printf %s ")
+	if !ok {
+		return ""
+	}
+	if end := strings.IndexFunc(rest, notBase64); end >= 0 {
+		rest = rest[:end]
+	}
+	script, err := base64.StdEncoding.DecodeString(rest)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(string(script), "\n")
+	quoted, ok := strings.CutPrefix(lines[len(lines)-1], startLine)
+	if !ok {
+		return ""
+	}
+	return shellUnquote(quoted)
+}
+
+// notBase64 reports a character base64 doesn't write.
+func notBase64(r rune) bool {
+	return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=", r)
+}
+
+// shellUnquote takes back shellQuote, reading quoted pieces and escaped
+// characters as sh does.
+func shellUnquote(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\'':
+			end := strings.IndexByte(s[i+1:], '\'')
+			if end < 0 {
+				b.WriteString(s[i+1:])
+				return b.String()
+			}
+			b.WriteString(s[i+1 : i+1+end])
+			i += end + 1
+		case '\\':
+			if i+1 < len(s) {
+				i++
+				b.WriteByte(s[i])
+			}
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
 }
 
 // Start opens a window named name in folder cwd, running command with sh,
@@ -68,23 +151,61 @@ func (c *Client) Start(name, cwd, command string) (Window, error) {
 	if strings.ContainsAny(name, " \t\n'\"") || name == "" {
 		return Window{}, fmt.Errorf("bad window name %q", name)
 	}
-	script := `cd ` + dirWord(cwd) + ` 2>/dev/null || cd "$HOME"` + "\n" + `exec /bin/sh -c ` + shellQuote(command)
 	lines, err := c.Command("new-window -d -P -F " + Quote(windowFormat) + " -t " + Quote(TmuxSession+":") +
-		" -n " + Quote(name) + " " + Quote(Script(script)))
+		" -n " + Quote(name) + " " + Quote(Script(startScript(cwd, command))))
 	if err != nil {
 		return Window{}, err
 	}
 	if len(lines) == 0 {
 		return Window{}, errors.New("tmux didn't say which window it opened")
 	}
-	f := strings.SplitN(lines[0], "\t", 10)
-	if len(f) < 10 {
+	w, ok := parseWindow(lines[0])
+	if !ok {
 		return Window{}, fmt.Errorf("tmux answered %q", lines[0])
 	}
-	pid, _ := strconv.Atoi(f[3])
-	w, _ := strconv.Atoi(f[5])
-	h, _ := strconv.Atoi(f[6])
-	return Window{ID: f[0], Name: name, PaneID: f[2], PID: pid, Cwd: cwd, Width: w, Height: h, TTY: f[8]}, nil
+	w.Name, w.Cwd, w.Title = name, cwd, ""
+	return w, nil
+}
+
+// KeepOnExit has tmux keep a pane once its program ends, dead, so another
+// can start in it (Restart): the window, its name and its pane stay, and so
+// does every view that shows it. false lets the window close with its
+// program again, as Marmota's config has every window do.
+func (c *Client) KeepOnExit(paneID string, keep bool) error {
+	command := "set-option -p -t " + Quote(paneID) + " remain-on-exit on"
+	if !keep {
+		command = "set-option -p -u -t " + Quote(paneID) + " remain-on-exit"
+	}
+	_, err := c.Command(command)
+	return err
+}
+
+// Ended reports whether a pane's program has ended: a pane kept by
+// KeepOnExit. A pane that is gone, its window closed, is ErrNoPane.
+func (c *Client) Ended(paneID string) (bool, error) {
+	// tmux answers nothing, and no error, for a pane it doesn't have.
+	lines, err := c.Command("display-message -p -t " + Quote(paneID) + " " + Quote("#{pane_id} #{pane_dead}"))
+	if err != nil {
+		return false, err
+	}
+	if len(lines) == 0 {
+		return false, ErrNoPane
+	}
+	id, dead, _ := strings.Cut(strings.TrimSpace(lines[0]), " ")
+	if id != paneID {
+		return false, ErrNoPane
+	}
+	return dead == "1", nil
+}
+
+// ErrNoPane is a pane tmux doesn't have.
+var ErrNoPane = errors.New("no such pane")
+
+// Restart starts command in a pane whose program has ended (KeepOnExit),
+// in folder cwd, as Start does in a new window.
+func (c *Client) Restart(paneID, cwd, command string) error {
+	_, err := c.Command("respawn-pane -t " + Quote(paneID) + " " + Quote(Script(startScript(cwd, command))))
+	return err
 }
 
 // Rename names a window, as when a started Codex session's id is known.

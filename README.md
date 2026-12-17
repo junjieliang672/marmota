@@ -30,8 +30,8 @@ to it.
 - **Answering from the list**: when a session asks something (a permission, a question), the preview
   shows it and `K` hands your keys to it.
 - **What a session changed** (`W`): the files it edited, and each one's diff in the preview.
-- **Agent mode** (`>`): `claude`, `claude rc` (Remote Control) or `codex` opens a session in a pane
-  beside Marmota.
+- **Agent mode** (`>`): `agy`, `codex` or `claude` opens a session in a pane beside Marmota;
+  `agy rc` and `claude rc` open one with Remote Control.
 - **`@`** types the selected files into the session beside Marmota as mentions.
 
 ## Requirements
@@ -100,7 +100,7 @@ y
 | option+← →, option+backspace | Move and delete by word, in micro and in every text field of Marmota (the Ask box, search, rename, the command box), by the words the Mac itself finds: a Chinese sentence, which has no spaces, isn't one word (我认为应该这样 is 我, 认为, 应该, 这样), and option+backspace deletes what option+← goes over. In micro a line without Chinese, Japanese or Korean keeps micro's own rule. In Claude Code's own input box, WezTerm sends option+backspace as the key Claude Code deletes one such word for (alt+backspace), in place of ctrl+W, which deletes back to a space there |
 | cmd+H, cmd+W (in micro) | cmd+H shows the page of keys worth knowing, micro's and Marmota's, and puts it away. cmd+W closes the file, tab or pane the cursor is in, and the last one micro itself (ctrl+Q does too). cmd+/ comments a line. Elsewhere these keys do what they did: cmd+H hides WezTerm, cmd+W closes its tab |
 | cmd+G (in micro) | Go to a place: a line's number and enter, or one key: `t` top, `b` bottom, `p`/`P` the next paragraph or the one before, `m` the matching bracket, `n` back. `g` keeps it open for more, until esc. cmd+shift+G selects up to the same places, and with `m` what the brackets hold |
-| `>` | Agent mode: `claude`, `claude rc`, `codex` |
+| `>` | Agent mode: `agy`, `agy rc`, `codex`, `claude`, `claude rc` |
 | `:` | Run a shell command in the current folder |
 | `@` | Send the selected files to the session beside Marmota |
 | `W` | The files the selected session changed |

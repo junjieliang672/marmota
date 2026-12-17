@@ -1,8 +1,10 @@
 package internal
 
 import (
+	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,4 +39,77 @@ func TestAnAgyWindowWithoutASessionYetIsListed(t *testing.T) {
 	m.claude.snapshot.Live = []claudesession.Session{opened, started}
 	_, found := agyDriver{}.findStart(m, st)
 	assert.False(t, found, "no session is named yet")
+}
+
+// firstSent is the message of a look at a start's pane that typed its first
+// message in, if one did.
+func firstSent(t *testing.T, cmd tea.Cmd) (askFirstSentMsg, bool) {
+	t.Helper()
+	for _, msg := range batchMsgs(t, cmd) {
+		if sent, ok := msg.(askFirstSentMsg); ok {
+			return sent, true
+		}
+	}
+	return askFirstSentMsg{}, false
+}
+
+// An agy session the Ask box starts is typed its first message once agy
+// shows its prompt, not given it with -i, which agy drops when it first asks
+// whether to trust the folder (agy 1.5.31). Nothing is typed while it asks.
+// A box that holds something already takes nothing, and the message goes
+// back in the Ask box.
+func TestAnAgyStartIsTypedItsFirstMessageOnceAgyShowsItsPrompt(t *testing.T) {
+	m := newClaudeTestModel(t)
+	wez := newFakeWezterm(t, marmotaTab())
+	f := newFakeClaudePane(t)
+	f.agy, f.question = true, true
+	c := &m.sessions.composer
+	c.SetValue("fix the login")
+	_, err := agyDriver{}.startSession(m, "/w/web/src", "agy-start-1", "fix the login")
+	require.NoError(t, err)
+	st := m.ask.starts["agy-start-1"]
+	require.NotNil(t, st)
+	f.paneID = st.paneID
+	var spawned string
+	for _, command := range wez.commands {
+		if strings.Contains(command, "agy ") {
+			spawned = command
+		}
+	}
+	require.NotEmpty(t, spawned)
+	assert.NotContains(t, spawned, " -i ", "the message isn't given as agy starts")
+	look := func() tea.Cmd { return m.applyAskStartTick(askStartTickMsg{id: st.id, screen: f.screen()}) }
+
+	_, typed := firstSent(t, look())
+	assert.False(t, typed, "agy asks whether to trust the folder: only you answer")
+	assert.NotEmpty(t, st.asks, "its row says what it asks")
+	assert.Empty(t, f.keys)
+
+	require.NoError(t, weztermSendKeys(f.paneID, claudeKeyEnter)) // yes, trust it
+	sent, typed := firstSent(t, look())
+	require.True(t, typed)
+	require.NoError(t, sent.err)
+	TeaUpdate(m, sent)
+	_, _, got := f.state()
+	require.Len(t, got, 1, "sent once")
+	require.True(t, strings.HasPrefix(f.keys[1], "paste:fix the login\n"), f.keys[1])
+	assert.Nil(t, st.first, "it is the session's now")
+	_, typed = firstSent(t, look())
+	assert.False(t, typed, "and typed once")
+
+	c.SetValue("explain the cache")
+	_, err = agyDriver{}.startSession(m, "/w/web", "agy-start-2", "explain the cache")
+	require.NoError(t, err)
+	c.Sent("explain the cache")
+	second := m.ask.starts["agy-start-2"]
+	f.paneID = second.paneID
+	f.set("mine", nil)
+	sent, typed = firstSent(t, m.applyAskStartTick(askStartTickMsg{id: second.id, screen: f.screen()}))
+	require.True(t, typed)
+	require.ErrorIs(t, sent.err, errPromptHasText)
+	TeaUpdate(m, sent)
+	assert.Equal(t, "explain the cache", c.Value(), "back in the Ask box")
+	assert.NotContains(t, m.ask.starts, "agy-start-2")
+	input, _, _ := f.state()
+	assert.Equal(t, "mine", input, "what was in its box stays")
 }

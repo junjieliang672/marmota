@@ -42,8 +42,9 @@ func (o OpenPanelAction) String() string {
 }
 
 // AgentAction opens an agent beside Marmota, skipping permissions: the
-// command prompt's command for it. RemoteControl, for Claude Code, also
-// passes --remote-control, so the session is reachable from the Claude app.
+// command prompt's command for it. RemoteControl, for an agent that has a
+// flag for it (Claude Code's and agy's --remote-control), also passes that,
+// so the session can be followed and answered from a phone or the web.
 type AgentAction struct {
 	Agent         agent.ID
 	RemoteControl bool

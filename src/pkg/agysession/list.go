@@ -3,6 +3,7 @@ package agysession
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,27 @@ var Conversations = func(ctx context.Context, home string, limit int) ([]claudes
 		return nil, err
 	}
 	return parseConversations(home, out)
+}
+
+// Title is the title agy keeps for conversation id, read as Conversations
+// reads them: what a rename is waited on for.
+//
+//nolint:gochecknoglobals // test seam
+var Title = func(ctx context.Context, home, id string) (string, error) {
+	if id == "" || strings.Trim(id, "0123456789abcdefABCDEF-") != "" {
+		return "", fmt.Errorf("%q is no conversation of agy's", id)
+	}
+	query := "select title from conversation_summaries where conversation_id = '" + id + "'"
+	out, err := exec.CommandContext(ctx, "sqlite3", "-readonly", "-json", //nolint:gosec // a fixed query, id checked
+		filepath.Join(home, "conversation_summaries.db"), query).Output()
+	if err != nil {
+		return "", err
+	}
+	var rows []row
+	if strings.TrimSpace(string(out)) == "" || json.Unmarshal(out, &rows) != nil || len(rows) == 0 {
+		return "", fmt.Errorf("agy keeps no conversation %s", id)
+	}
+	return rows[0].Title, nil
 }
 
 // row is a line of conversation_summaries, as sqlite3 -json writes it.

@@ -164,6 +164,18 @@ func agentCommandsText(prefix string) string {
 	return strings.Join(words[:last], ", ") + " or " + words[last]
 }
 
+// remoteControlCommandsText names the command prompt's commands that start
+// a session with Remote Control: "agy rc, claude rc".
+func remoteControlCommandsText() string {
+	var words []string
+	for _, a := range agent.All() {
+		if a.RemoteControl != "" {
+			words = append(words, a.ID.Command()+" rc")
+		}
+	}
+	return strings.Join(words, ", ")
+}
+
 // agentAskContext is the context a request to an agent's session goes with:
 // what the focused panel shows, and the notes the agent reads.
 func (m *model) agentAskContext(id agent.ID) claudeask.Context {

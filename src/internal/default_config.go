@@ -125,7 +125,7 @@ func getHelpMenuData() []helpMenuModalData {
 		},
 		{
 			hotkey:         common.Hotkeys.OpenAgentPrompt,
-			description:    "Agent mode: start an agent beside Marmota (" + agentCommandsText("") + "; claude rc)",
+			description:    "Agent mode: start an agent beside Marmota (" + agentCommandsText("") + "; " + remoteControlCommandsText() + ")",
 			hotkeyWorkType: globalType,
 		},
 		{

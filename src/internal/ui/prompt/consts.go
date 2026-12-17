@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"strings"
 	"time"
 
 	"github.com/junjieliang672/marmota/src/pkg/agent"
@@ -13,8 +14,10 @@ const (
 
 	// Agent mode only starts agent sessions, one command an agent (package
 	// agent: its first word, "claude").
-	// ClaudeRemoteControlArg is the `claude rc` sub-argument.
-	ClaudeRemoteControlArg = "rc"
+	// RemoteControlArg is the `claude rc` sub-argument, which an agent
+	// whose sessions start with Remote Control takes (agent.Info's
+	// RemoteControl).
+	RemoteControlArg = "rc"
 
 	// We could later make this configurable. But, not needed now.
 	agentPromptChar = ">"
@@ -65,9 +68,11 @@ func defaultCommandSlice() []promptCommand {
 	for _, id := range agent.IDs() {
 		c := promptCommand{command: id.Command(), usage: id.Command(),
 			description: "Open " + id.Name() + " beside Marmota, skipping permissions"}
-		if id == agent.Claude {
-			c.description += "\n  claude:    one session in the current directory\n" +
-				"  claude rc: the same, with Remote Control (--remote-control)"
+		if flag := agent.Get(id).RemoteControl; flag != "" {
+			word := id.Command()
+			pad := strings.Repeat(" ", len(" rc"))
+			c.description += "\n  " + word + ":" + pad + " one session in the current directory\n" +
+				"  " + word + " rc: the same, with Remote Control (" + flag + ")"
 		}
 		out = append(out, c)
 	}

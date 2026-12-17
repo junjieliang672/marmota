@@ -538,22 +538,46 @@ func (m *model) jumpRename(it jump.Item, name string) tea.Cmd {
 }
 
 // renameEndedSession names an ended session: through its listing when the
-// sessions list has it, else as its agent keeps an ended session's name.
+// sessions list has it, else as its agent keeps an ended session's name,
+// off the screen's loop (agy resumes the session for it). The name shows
+// at once, and goes back should the agent not take it.
 func (m *model) renameEndedSession(s claudesession.Session, name string) tea.Cmd {
 	if _, ok := m.claude.snapshot.Find(s.ID); ok {
 		return m.renameClaudeSession(s.ID, name)
 	}
-	if err := driverFor(s).renameEnded(s, name); err != nil {
-		m.flashClaude("Couldn't rename " + s.DisplayTitle() + ": " + err.Error())
-		return nil
+	m.setEndedTitle(s.ID, name)
+	m.flashClaude("Renaming " + s.DisplayTitle() + "…")
+	return func() tea.Msg {
+		return endedRenamedMsg{id: s.ID, name: name, was: s.Title, title: s.DisplayTitle(),
+			err: driverFor(s).renameEnded(s, name)}
 	}
+}
+
+// endedRenamedMsg reports an ended session named as its agent keeps names.
+type endedRenamedMsg struct {
+	id, name string
+	// was is its title before, title how it was shown.
+	was, title string
+	err        error
+}
+
+func (m *model) applyEndedRenamed(msg endedRenamedMsg) {
+	if msg.err != nil {
+		m.setEndedTitle(msg.id, msg.was)
+		m.flashClaude("Couldn't rename " + msg.title + ": " + msg.err.Error())
+	} else {
+		m.flashClaude("Renamed to " + msg.name)
+	}
+	m.refreshJump()
+}
+
+// setEndedTitle titles an ended session in the go to list's Resume section.
+func (m *model) setEndedTitle(id, title string) {
 	for i := range m.resume.ended {
-		if m.resume.ended[i].ID == s.ID {
-			m.resume.ended[i].Title = name
+		if m.resume.ended[i].ID == id {
+			m.resume.ended[i].Title = title
 		}
 	}
-	m.flashClaude("Renamed to " + name)
-	return nil
 }
 
 // renameOnDisk renames path to name in the same folder, refusing a name
