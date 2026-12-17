@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -26,8 +27,7 @@ import (
 var Conversations = func(ctx context.Context, home string, limit int) ([]claudesession.Session, error) {
 	query := "select conversation_id, title, workspace_uris, last_modified_time from conversation_summaries " +
 		"where app_data_dir = 'antigravity-cli' order by last_modified_time desc limit " + strconv.Itoa(max(1, limit))
-	out, err := exec.CommandContext(ctx, "sqlite3", "-readonly", "-json", //nolint:gosec // a fixed query on agy's file
-		filepath.Join(home, "conversation_summaries.db"), query).Output()
+	out, err := readDB(ctx, filepath.Join(home, "conversation_summaries.db"), query)
 	if err != nil {
 		return nil, err
 	}
@@ -43,8 +43,7 @@ var Title = func(ctx context.Context, home, id string) (string, error) {
 		return "", fmt.Errorf("%q is no conversation of agy's", id)
 	}
 	query := "select title from conversation_summaries where conversation_id = '" + id + "'"
-	out, err := exec.CommandContext(ctx, "sqlite3", "-readonly", "-json", //nolint:gosec // a fixed query, id checked
-		filepath.Join(home, "conversation_summaries.db"), query).Output()
+	out, err := readDB(ctx, filepath.Join(home, "conversation_summaries.db"), query) // id checked
 	if err != nil {
 		return "", err
 	}
@@ -53,6 +52,25 @@ var Title = func(ctx context.Context, home, id string) (string, error) {
 		return "", fmt.Errorf("agy keeps no conversation %s", id)
 	}
 	return rows[0].Title, nil
+}
+
+// readDB runs query on a database of agy's, never writing to it or beside
+// it. agy keeps the file in WAL mode and has it open only while it writes:
+// meanwhile sqlite3 -readonly reads through the -shm file agy made, and
+// otherwise can't open the file at all, since it may not make one. With no
+// -wal file there is nothing outside the file itself, which is then read
+// as it is (immutable).
+func readDB(ctx context.Context, db, query string) ([]byte, error) {
+	whole := (&url.URL{Scheme: "file", Path: db, RawQuery: "mode=ro&immutable=1"}).String()
+	if _, err := os.Stat(db + "-wal"); err != nil {
+		return exec.CommandContext(ctx, "sqlite3", "-json", whole, query).Output() //nolint:gosec // a fixed query on agy's file
+	}
+	out, err := exec.CommandContext(ctx, "sqlite3", "-readonly", "-json", db, query).Output() //nolint:gosec // as above
+	if err != nil {
+		// agy closed it meanwhile, and the WAL went into the file.
+		return exec.CommandContext(ctx, "sqlite3", "-json", whole, query).Output() //nolint:gosec // as above
+	}
+	return out, nil
 }
 
 // row is a line of conversation_summaries, as sqlite3 -json writes it.

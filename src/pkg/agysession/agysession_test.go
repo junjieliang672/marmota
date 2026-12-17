@@ -1,10 +1,14 @@
 package agysession
 
 import (
+	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -97,6 +101,74 @@ func TestTheConversationsAgyKeepsAreSessions(t *testing.T) {
 	none, err := parseConversations("/h", []byte("\n"))
 	require.NoError(t, err)
 	assert.Empty(t, none, "sqlite3 writes nothing for no rows")
+}
+
+// agy keeps conversation_summaries.db in WAL mode and has it open only while
+// it writes: a read-only sqlite3 couldn't open it the rest of the time, so
+// running sessions lost the titles agy gives them, a rename's included.
+func TestTitlesAreReadWhetherOrNotAgyHasTheFileOpen(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("no sqlite3")
+	}
+	home := filepath.Join(t.TempDir(), "agy home") // a space, as in a URI
+	require.NoError(t, os.MkdirAll(home, 0o700))
+	db := filepath.Join(home, "conversation_summaries.db")
+	sql := func(statements string) {
+		t.Helper()
+		out, err := exec.Command("sqlite3", db, statements).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	sql("pragma journal_mode=wal; create table conversation_summaries (conversation_id text primary key, " +
+		"title text not null default '', workspace_uris text not null, last_modified_time datetime not null, " +
+		"app_data_dir text not null default ''); insert into conversation_summaries values " +
+		"('c1', 'Clone The Repo', '[\"file:///w\"]', '2026-12-16 19:04:50+00:00', 'antigravity-cli'), " +
+		"('ide', 'The IDE''s', '[]', '2026-12-16 19:05:00+00:00', 'antigravity')")
+	// Closed, the WAL went into the file, and agy's SQLite takes the -wal
+	// and -shm files away; the Mac's sqlite3 leaves them, empty.
+	asAgyLeavesIt := func() {
+		t.Helper()
+		info, err := os.Stat(db + "-wal")
+		require.NoError(t, err)
+		require.Zero(t, info.Size())
+		require.NoError(t, os.Remove(db+"-wal"))
+		require.NoError(t, os.Remove(db+"-shm"))
+	}
+	asAgyLeavesIt()
+	titles := func() []string {
+		t.Helper()
+		got, err := Conversations(context.Background(), home, 10)
+		require.NoError(t, err)
+		var out []string
+		for _, s := range got {
+			out = append(out, s.ID+" "+s.Title)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"c1 Clone The Repo"}, titles(), "nothing has the file open")
+	_, err := os.Stat(db + "-shm")
+	assert.True(t, os.IsNotExist(err), "nothing written beside agy's file")
+
+	// agy renames it and still has the file open: the name is in the WAL.
+	holder := exec.Command("sqlite3", db)
+	in, err := holder.StdinPipe()
+	require.NoError(t, err)
+	require.NoError(t, holder.Start())
+	t.Cleanup(func() { _ = in.Close(); _ = holder.Wait() })
+	_, err = io.WriteString(in, "pragma wal_autocheckpoint=0; update conversation_summaries set title = 'report' "+
+		"where conversation_id = 'c1'; select 1;\n")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		info, err := os.Stat(db + "-wal")
+		return err == nil && info.Size() > 0
+	}, 5*time.Second, 20*time.Millisecond)
+	assert.Equal(t, []string{"c1 report"}, titles(), "agy has it open, the rename in the WAL")
+	_, err = os.Stat(db + "-shm")
+	require.NoError(t, err)
+
+	require.NoError(t, in.Close())
+	require.NoError(t, holder.Wait())
+	asAgyLeavesIt()
+	assert.Equal(t, []string{"c1 report"}, titles(), "closed again")
 }
 
 func TestStartArgsSkipPermissionsAndKeepTheState(t *testing.T) {
