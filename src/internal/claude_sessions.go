@@ -114,6 +114,8 @@ type claudeSessionsState struct {
 	folder string
 	// pendingStop is the session the stop confirmation is about.
 	pendingStop string
+	// pendingRestart is the session the restart confirmation is about.
+	pendingRestart string
 	// stopped holds the sessions Marmota stopped. A refresh can still list
 	// one as running while it exits; it is shown as finished all the same.
 	stopped map[string]stoppedClaudeSession

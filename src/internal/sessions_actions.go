@@ -361,9 +361,7 @@ func (m *model) confirmStopClaudeSession(s claudesession.Session) {
 		notify.StopClaudeSessionAction)
 }
 
-// stopPendingClaudeSession stops the session the confirmation was about: it
-// closes the session's WezTerm pane, stops a background session with
-// `claude stop`, or asks the process to exit.
+// stopPendingClaudeSession stops the session the confirmation was about.
 func (m *model) stopPendingClaudeSession() {
 	id := m.claude.pendingStop
 	m.claude.pendingStop = ""
@@ -372,13 +370,24 @@ func (m *model) stopPendingClaudeSession() {
 		return
 	}
 	title := s.DisplayTitle()
-	var err error
-	pane, inPane := m.weztermPaneForSession(s)
-	if err := driverFor(s).interrupt(s); err != nil {
-		slog.Error("Could not stop the session's turn", "session", s.ID, "error", err)
+	if err := m.closeSession(s); err != nil {
+		slog.Error("Could not stop the session", "session", s.ID, "error", err)
 		m.flashClaude("Couldn't stop " + title + ": " + err.Error())
 		return
 	}
+	m.endLiveClaudeSession(s)
+	m.flashClaude("Stopped " + title)
+}
+
+// closeSession ends the running session s: its turn first, where its agent
+// runs it outside its window, then its tmux window or WezTerm pane, else a
+// background session with `claude stop` or by asking the process to exit.
+func (m *model) closeSession(s claudesession.Session) error {
+	pane, inPane := m.weztermPaneForSession(s)
+	if err := driverFor(s).interrupt(s); err != nil {
+		return fmt.Errorf("its turn didn't stop: %w", err)
+	}
+	var err error
 	switch {
 	case inPane && isTmuxPane(pane.PaneID):
 		if m.isClaudeSessionVisible(s) {
@@ -404,13 +413,7 @@ func (m *model) stopPendingClaudeSession() {
 	default:
 		err = driverFor(s).stopWithoutPane(s)
 	}
-	if err != nil {
-		slog.Error("Could not stop the session", "session", s.ID, "error", err)
-		m.flashClaude("Couldn't stop " + title + ": " + err.Error())
-		return
-	}
-	m.endLiveClaudeSession(s)
-	m.flashClaude("Stopped " + title)
+	return err
 }
 
 // stopClaudeCodeWithoutPane stops a Claude Code session no pane shows: a

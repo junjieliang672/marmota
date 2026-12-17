@@ -262,6 +262,10 @@ func (m *model) dockSessionsKey(msg tea.KeyMsg) tea.Cmd {
 		m.withSelectedSession(m.forkClaudeSession)
 	case slices.Contains(common.Hotkeys.SessionStop, key):
 		m.withSelectedSession(m.confirmStopClaudeSession)
+	case slices.Contains(common.Hotkeys.SessionRestart, key):
+		m.withSelectedSession(m.restartSession)
+		// Restarted, it is beside Marmota: the preview goes on to another.
+		return m.previewLeaves(prev)
 	case slices.Contains(common.Hotkeys.MoveSessionHere, key):
 		return m.moveSelectedSessionHere()
 	case slices.Contains(common.Hotkeys.ShowSessionFiles, key):
@@ -715,6 +719,7 @@ func (m *model) dockStatusLine() string {
 		{Key: firstKey(common.Hotkeys.SessionRename), Description: "rename"},
 		{Key: firstKey(common.Hotkeys.SessionFork), Description: "fork"},
 		{Key: firstKey(common.Hotkeys.SessionStop), Description: "stop"},
+		{Key: firstKey(common.Hotkeys.SessionRestart), Description: "restart"},
 		{Key: firstKey(common.Hotkeys.GoTo), Description: "go to"},
 		{Key: firstKey(common.Hotkeys.OpenHelpMenu), Description: "help"},
 	}

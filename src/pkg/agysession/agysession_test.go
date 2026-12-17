@@ -171,6 +171,16 @@ func TestTitlesAreReadWhetherOrNotAgyHasTheFileOpen(t *testing.T) {
 	assert.Equal(t, []string{"c1 report"}, titles(), "closed again")
 }
 
+// agy says a session's model by its name, and --model takes its id.
+func TestAModelIsGivenToAgyByItsID(t *testing.T) {
+	models := "gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n"
+	assert.Equal(t, "gemini-4-carbon-medium", ModelID(models, "Gemini 4 Carbon (Medium)"))
+	assert.Equal(t, "gemini-4-neon-high", ModelID(models, "gemini-4-neon-high"), "an id is itself")
+	assert.Empty(t, ModelID(models, "Gemini 9 Unknown (Max)"), "one agy didn't list")
+	assert.Empty(t, ModelID(models, ""))
+	assert.Empty(t, ModelID("", "Gemini 4 Neon (High)"))
+}
+
 func TestStartArgsSkipPermissionsAndKeepTheState(t *testing.T) {
 	args := StartArgs("'/bin/y' agy-state --dir '/s'")
 	assert.Equal(t, "--dangerously-skip-permissions", args[0])

@@ -144,3 +144,22 @@ func ParseModels(out string) []string {
 	}
 	return ids
 }
+
+// ModelID is the id --model takes for model, as `agy models` printed them
+// (out): agy says a session's model by its name, "Gemini 4 Carbon
+// (Medium)", which --model doesn't take, and takes its id,
+// gemini-4-carbon-medium, the effort in it. An id is itself; "" when the
+// list hasn't it.
+func ModelID(out, model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return ""
+	}
+	for _, line := range strings.Split(out, "\n") {
+		id, name, ok := strings.Cut(line, "\t")
+		if id = strings.TrimSpace(id); ok && id != "" && (id == model || strings.TrimSpace(name) == model) {
+			return id
+		}
+	}
+	return ""
+}

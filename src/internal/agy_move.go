@@ -143,7 +143,7 @@ func agyRestartCommand(s claudesession.Session) string {
 		}
 		return command
 	}
-	return agyDriver{}.resumeCommand(s)
+	return agyDriver{}.movedCommand(s)
 }
 
 // restartAgyIn moves the agy in msg's pane to msg's folder, off the

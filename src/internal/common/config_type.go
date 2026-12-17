@@ -239,6 +239,7 @@ type HotkeysType struct {
 	SessionRename  []string `toml:"session_rename"`
 	SessionFork    []string `toml:"session_fork"`
 	SessionStop    []string `toml:"session_stop"`
+	SessionRestart []string `toml:"session_restart"`
 
 	// Which agent a session the Ask bar starts runs in: the next one.
 	AskChooseAgent  []string `toml:"ask_choose_agent"  comment:"=================================================================================================\nAsk bar hotkeys (only while the Ask bar has the keyboard; it takes typing, so use keys that don't type text)"`

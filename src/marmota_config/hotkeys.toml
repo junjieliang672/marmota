@@ -144,6 +144,7 @@ session_mention = ['m', '']
 session_rename = ['r', '']
 session_fork = ['w', '']
 session_stop = ['x', '']
+session_restart = ['R', '']
 
 ###############################################################################
 #                              Ask bar hotkeys                                #

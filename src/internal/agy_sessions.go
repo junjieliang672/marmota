@@ -219,6 +219,16 @@ func endedAgySessions(running map[string]bool) []claudesession.Session {
 	return out
 }
 
+// agyModelID is the id agy's --model takes for the model a session says it
+// runs, from what `agy models` printed last; "" when unknown.
+func agyModelID(model string) string {
+	data, err := os.ReadFile(filepath.Join(variable.MarmotaCacheDir, agyModelsFile))
+	if err != nil {
+		return ""
+	}
+	return agysession.ModelID(string(data), model)
+}
+
 // agyModels are the models agy offers, as `agy models` printed them last;
 // nil until it has. Asked again in the background once a day.
 func agyModels() []string {

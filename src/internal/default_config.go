@@ -215,6 +215,12 @@ func getHelpMenuData() []helpMenuModalData {
 			hotkeyWorkType: globalType,
 		},
 		{
+			hotkey: common.Hotkeys.SessionRestart,
+			description: "Restart the session: it exits and is resumed as it ran in a new window beside Marmota, " +
+				"taking up what changed since it started (asks first when that loses a reply, a question or a draft)",
+			hotkeyWorkType: globalType,
+		},
+		{
 			hotkey:         []string{firstKey(common.Hotkeys.CopyPath), ""},
 			description:    "Copy the folder the session works in",
 			hotkeyWorkType: globalType,

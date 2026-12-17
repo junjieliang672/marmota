@@ -604,7 +604,8 @@ func (m *model) jumpKeys(it jump.Item) []string {
 		return []string{"enter", "beside", k(common.Hotkeys.OpenAskBar), "write", k(common.Hotkeys.SessionMention), "mention",
 			k(common.Hotkeys.SessionRename), "rename", k(common.Hotkeys.SessionFork), "fork",
 			k(common.Hotkeys.SessionStop), "stop", k(common.Hotkeys.MoveSessionHere), "move here",
-			k(common.Hotkeys.ShowSessionFiles), "files", k(common.Hotkeys.CopyPath), "copy folder"}
+			k(common.Hotkeys.ShowSessionFiles), "files", k(common.Hotkeys.CopyPath), "copy folder",
+			k(common.Hotkeys.SessionRestart), "restart"}
 	case jump.Ended:
 		return []string{"enter", "resume", k(common.Hotkeys.OpenAskBar), "resume with a message",
 			k(common.Hotkeys.SessionFork), "fork", k(common.Hotkeys.SessionRename), "rename",

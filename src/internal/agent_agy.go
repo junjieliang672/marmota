@@ -132,7 +132,15 @@ func (agyDriver) forkCommand(claudesession.Session) (string, error) {
 
 func (agyDriver) forked(*model, claudesession.Session, int) {}
 
-func (d agyDriver) movedCommand(s claudesession.Session) string { return d.resumeCommand(s) }
+// movedCommand resumes s as it runs: resumed, agy takes the model its
+// settings name, not the one the session ran with, so that one is given.
+func (d agyDriver) movedCommand(s claudesession.Session) string {
+	command := d.resumeCommand(s)
+	if id := agyModelID(s.Model); id != "" {
+		command += " --model " + shellQuote(id)
+	}
+	return command
+}
 
 func (agyDriver) promptEmpty(paneID int) bool {
 	box, err := readPrompt(paneID, agyKeys.box)

@@ -404,6 +404,8 @@ func (m *model) handleNotifyModelCancel(action notify.ConfirmActionType) tea.Cmd
 		m.modelQuitState = notQuitting
 	case notify.StopClaudeSessionAction:
 		m.claude.pendingStop = ""
+	case notify.RestartSessionAction:
+		m.claude.pendingRestart = ""
 	case notify.DeleteAction, notify.NoAction, notify.PermanentDeleteAction, notify.SudoDeleteAction:
 		// Do nothing - clear sudo paths on cancel
 		m.sudoDeletePaths = nil
@@ -427,6 +429,8 @@ func (m *model) handleNotifyModelConfirm(action notify.ConfirmActionType) tea.Cm
 		m.modelQuitState = quitConfirmationReceived
 	case notify.StopClaudeSessionAction:
 		m.stopPendingClaudeSession()
+	case notify.RestartSessionAction:
+		m.restartPendingSession()
 	case notify.NoAction:
 		// Ignore
 	default:

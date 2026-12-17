@@ -11,4 +11,6 @@ const (
 	SudoDeleteAction
 	// StopClaudeSessionAction stops the session picked in the Sessions sheet.
 	StopClaudeSessionAction
+	// RestartSessionAction restarts the session picked in the Sessions box.
+	RestartSessionAction
 )
